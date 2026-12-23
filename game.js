@@ -5,11 +5,12 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { bakeGI, probe } from './bake.js';
 import { createFX, createAtmosphere } from './fx.js';
 import { initMenu } from './menu.js';
+import { retroTextures } from './retro.js';
 
 const $ = id => document.getElementById(id);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
 
@@ -85,6 +86,7 @@ const ui = document.createElement('canvas');
 ui.width = 960; ui.height = 600;
 const g = ui.getContext('2d');
 const uiTex = new THREE.CanvasTexture(ui);
+uiTex.magFilter = THREE.NearestFilter;
 uiTex.colorSpace = THREE.SRGBColorSpace;
 const screenMat = new THREE.ShaderMaterial({
   uniforms: { map: { value: uiTex }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
@@ -159,11 +161,13 @@ const say = text => { $('sub').textContent = text; };
 
 function setState(s) {
   state = s;
-  if (s === 'work1') say('Laporan ini harus selesai malam ini. (Tahan tombol Kerja)');
+  if (s === 'work1') say('Laporan ini harus selesai malam ini. (Tahan Spasi)');
   if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok. …Dari luar kamar? Cek CCTV di Mac.'); }
   if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah." Lanjut kerja.');
   if (s === 'knock2') { knock(5, 1); say('Ketukan lagi. Lebih keras.'); }
   if (s === 'end') {
+    document.exitPointerLock?.();
+    $('lockhint').hidden = true;
     setTimeout(() => {
       $('ov').className = 'center';
       $('ov').innerHTML = '<h1>BERSAMBUNG…</h1><button onclick="location.reload()">Ulangi</button>';
@@ -192,12 +196,12 @@ function toggleCam() {
 function drawUI() {
   g.fillStyle = '#e9ebef'; g.fillRect(0, 0, 960, 600);
   g.fillStyle = '#2b2f3a'; g.fillRect(0, 0, 960, 56);
-  g.fillStyle = '#fff'; g.font = '24px sans-serif'; g.fillText('Laporan_Q4.docx — 23:47', 24, 37);
+  g.fillStyle = '#fff'; g.font = 'bold 40px monospace'; g.fillText('Laporan_Q4.docx — 23:47', 24, 42);
   g.fillStyle = '#555';
   for (let i = 0; i < Math.floor(progress / 4); i++) g.fillRect(60, 90 + (i % 17) * 24, 420 + (i * 137) % 400, 9);
   g.fillStyle = '#ccc'; g.fillRect(60, 530, 840, 22);
   g.fillStyle = '#2f7cf6'; g.fillRect(60, 530, 8.4 * progress, 22);
-  g.fillStyle = '#222'; g.fillText(`${Math.floor(progress)}%`, 60, 580);
+  g.fillStyle = '#222'; g.font = 'bold 40px monospace'; g.fillText(`${Math.floor(progress)}%`, 60, 580);
   uiTex.needsUpdate = true;
 }
 
@@ -237,15 +241,37 @@ function update(dt, t) {
   camera.rotation.set(p, y, 0, 'YXZ');
 }
 
-// Input
+// Input: mouse memakai pointer lock, layar sentuh digeser
+const canvas = renderer.domElement;
+const locked = () => document.pointerLockElement === canvas;
+const mouse = matchMedia('(pointer: fine)').matches;
+function lockCursor() {
+  if (mouse && !locked()) canvas.requestPointerLock()?.catch(() => {});   // gagal: pemain bisa klik lagi
+}
+function lockHint() {
+  $('lockhint').hidden = !mouse || locked() || state === 'intro' || state === 'end';
+}
+function look(dx, dy) {
+  if (watching) return;
+  yaw -= dx * 0.0025;
+  pitch = THREE.MathUtils.clamp(pitch - dy * 0.0025, -0.8, 0.8);
+}
+document.addEventListener('pointerlockchange', () => {
+  if (!locked()) { keys.clear(); working = false; }
+  lockHint();
+});
 let drag = null;
-renderer.domElement.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'mouse') { drag = [e.clientX, e.clientY]; return; }
+  if (locked()) { if (e.button === 0) working = true; }   // tahan klik kiri = kerja
+  else if (state !== 'intro') lockCursor();
+});
 addEventListener('pointerup', () => { keys.delete('KeyW'); drag = null; working = false; });
 addEventListener('pointercancel', () => { keys.delete('KeyW'); drag = null; working = false; });
 addEventListener('pointermove', e => {
-  if (!drag || watching) return;
-  yaw += (e.clientX - drag[0]) * 0.004;
-  pitch = THREE.MathUtils.clamp(pitch + (e.clientY - drag[1]) * 0.004, -0.8, 0.5);
+  if (locked()) { look(e.movementX, e.movementY); return; }
+  if (!drag) return;
+  look(drag[0] - e.clientX, drag[1] - e.clientY);   // sentuh: gambar mengikuti jari
   drag = [e.clientX, e.clientY];
 });
 $('work').addEventListener('pointerdown', () => { working = true; });
@@ -274,6 +300,7 @@ dispatchEvent(new Event('resize'));
 
 // Muat rumah
 new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf => {
+  await retroTextures(gltf.scene).catch(e => console.warn('Tekstur retro dilewati:', e));
   scene.add(gltf.scene);
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -357,4 +384,6 @@ $('start').addEventListener('click', e => {
   ac = new AudioContext();
   $('ov').hidden = true;
   setState('work1');
+  lockCursor();
+  lockHint();
 });

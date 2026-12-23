@@ -6,10 +6,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
+const PIXEL_HEIGHT = 300;   // tinggi render internal; makin kecil makin kotak
+
 const Grade = {
+  defines: { LEVELS: '20.0' },
   uniforms: { tDiffuse: { value: null }, t: { value: 0 }, fear: { value: 0 } },
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float t,fear;varying vec2 v;
+  float bayer2(vec2 a){a=floor(a);return fract(a.x/2.+a.y*a.y*.75);}
+  float bayer4(vec2 a){return bayer2(.5*a)*.25+bayer2(a);}
   void main(){
     vec2 d=v-.5; float r=dot(d,d);
     vec2 o=d*r*(.008+fear*.05);                       // aberasi kromatik di tepi
@@ -18,7 +23,8 @@ const Grade = {
     c=mix(vec3(l),c,.82);                             // warna diredam
     c*=mix(vec3(.9,.98,1.12),vec3(1.06,1.,.92),smoothstep(.05,.6,l)); // bayangan dingin, terang hangat
     c*=1.-smoothstep(.1,.6,r)*(.75+fear*.2);          // vignette
-    c+=(fract(sin(dot(v+fract(t),vec2(12.9898,78.233)))*43758.5453)-.5)*.045; // grain
+    c+=(fract(sin(dot(v+fract(t),vec2(12.9898,78.233)))*43758.5453)-.5)*.02; // grain
+    c=floor(c*LEVELS+bayer4(gl_FragCoord.xy))/LEVELS; // posterize + dithering
     gl_FragColor=vec4(c,1.);
   }`
 };
@@ -81,7 +87,7 @@ class VolumePass extends ShaderPass {
 }
 
 export function createFX(renderer, scene, camera) {
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
+  const target = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.4, 0.9);
   const grade = new ShaderPass(Grade);
@@ -93,7 +99,7 @@ export function createFX(renderer, scene, camera) {
   composer.addPass(grade);
   let high = true;
   const resize = () => {
-    const ratio = Math.min(devicePixelRatio, high ? 1.5 : 1);
+    const ratio = Math.min(1, PIXEL_HEIGHT / Math.min(innerWidth, innerHeight));
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(ratio);
