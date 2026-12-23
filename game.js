@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-import { bakeGI, probe } from './bake.js';
+import { loadLightmap, probe } from './lightmap.js';
 import { createFX, createAtmosphere, OVERSCAN } from './fx.js';
 import { initMenu } from './menu.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
@@ -321,9 +321,15 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   const realtime = scene.children.filter(o => o.isLight);
   let note = '';
   try {
-    $('start').textContent = 'Baking cahaya…';
-    const probed = await bakeGI(renderer, scene, gltf.scene,
-      f => { $('start').textContent = `Baking cahaya ${Math.round(f * 100)}%`; });
+    $('start').textContent = 'Memuat cahaya…';
+    let file = 'lightmap.dat';
+    if (new URLSearchParams(location.search).has('bake')) {   // khusus developer
+      const { bakeLightmap } = await import('./bake.js');
+      file = URL.createObjectURL(await bakeLightmap(gltf.scene,
+        f => { $('start').textContent = `Baking cahaya ${Math.round(f * 100)}%`; }));
+      Object.assign(document.createElement('a'), { href: file, download: 'lightmap.dat' }).click();
+    }
+    const probed = await loadLightmap(file, scene, gltf.scene);
     realtime.forEach(l => { l.visible = false; });
     air.group.visible = false;   // efek tidak ikut terekam probe
     renderer.toneMappingExposure = 0.45;   // suasana horor
@@ -339,7 +345,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     probed.forEach(o => useProbe(o, new THREE.Box3().setFromObject(o).getCenter(center3).z < -26 ? inside : outside));
     bot.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) useProbe(o, outside); });
   } catch (error) {
-    console.warn('Bake gagal, memakai lampu real-time:', error);
+    console.warn('Cahaya bake gagal dimuat, memakai lampu real-time:', error);
     note = ' (tanpa bake)';
     // Tanpa bake: satu bayangan statis dari lampu meja, dirender sekali saja
     renderer.shadowMap.enabled = true;
