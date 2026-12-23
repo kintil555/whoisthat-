@@ -7,7 +7,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 export const OVERSCAN = 1.25;  // margin di luar layar untuk bloom
-const PIXEL_HEIGHT = 300;   // tinggi render internal; makin kecil makin kotak
+const PIXEL_HEIGHT = 300, SHARP_HEIGHT = 720;   // tajam saat memakai komputer
+//    // tinggi render internal; makin kecil makin kotak
 
 const Grade = {
   defines: { LEVELS: '12.0', OVERSCAN: OVERSCAN.toFixed(3) },
@@ -102,9 +103,9 @@ export function createFX(renderer, scene, camera) {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   composer.addPass(grade);
-  let high = true;
+  let high = true, sharp = false;
   const resize = () => {
-    const ratio = Math.min(1, PIXEL_HEIGHT / Math.min(innerWidth, innerHeight));
+    const ratio = Math.min(1, (sharp ? SHARP_HEIGHT : PIXEL_HEIGHT) / Math.min(innerWidth, innerHeight));
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(ratio);
@@ -112,6 +113,7 @@ export function createFX(renderer, scene, camera) {
   };
   return {
     resize,
+    setSharp(value) { sharp = value; resize(); },
     get high() { return high; },
     setQuality(value) { high = value; bloom.enabled = volume.enabled = value; resize(); },
     render(t, fear) {

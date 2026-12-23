@@ -5,6 +5,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { loadLightmap, probe } from './lightmap.js';
 import { createFX, createAtmosphere, OVERSCAN } from './fx.js';
 import { initMenu } from './menu.js';
+import { createDesktop } from './desktop.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -32,6 +33,7 @@ const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 30
 const SEAT = V(12.3, 7.4, -34.8);
 const SCREEN_VIEW = V(12.25, 5, -31.6);
 let yaw = Math.PI, pitch = -0.28, zoom = 0;
+let pc = false, hover = false, screen = null, outline = null;
 
 // Jalan & duduk. Kotak tabrakan: [minX, maxX, minZ, maxZ]
 const ROOM = [2, 36, -55, -28];
@@ -50,7 +52,7 @@ const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
-  if (state === 'intro' || state === 'reveal' || state === 'end' || watching) return;
+  if (state === 'intro' || state === 'reveal' || state === 'end' || pc) return;
   if (seated) {
     seated = false;
     working = false;
@@ -89,19 +91,21 @@ const uiTex = new THREE.CanvasTexture(ui);
 uiTex.magFilter = THREE.NearestFilter;
 uiTex.colorSpace = THREE.SRGBColorSpace;
 const screenMat = new THREE.ShaderMaterial({
-  uniforms: { snapGrid: snap, map: { value: uiTex }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
+  uniforms: { snapGrid: snap, map: { value: uiTex }, feed: { value: feed.texture }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
   vertexShader: `uniform vec2 snapGrid;varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   ${SNAP_GLSL}}`,
-  fragmentShader: `uniform sampler2D map;uniform float t,noise,cam;varying vec2 v;
+  fragmentShader: `uniform sampler2D map,feed;uniform float t,noise,cam;varying vec2 v;
   float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
   void main(){
     vec2 p=v; p.x+=noise*(h(vec2(floor(v.y*40.),t))-.5)*.15;
     vec3 c=texture2D(map,p).rgb;
-    if(cam>.5){
+    vec2 q=(v-.1)/.8;   // sama dengan CAM_RECT
+    if(cam>.5 && q==clamp(q,0.,1.)){
+      c=texture2D(feed,q+vec2(p.x-v.x,0.)).rgb;
       float l=dot(c,vec3(.3,.6,.1))*1.8;
       c=vec3(l*.8,l,l*.85)*(.9+.1*sin(v.y*600.))+(h(v+fract(t))-.5)*.05;
       c=mix(c,vec3(h(v*3.+fract(t))),noise);
-      if(length((v-vec2(.04,.94))*vec2(1.6,1.))<.018&&mod(t,1.)<.6) c=vec3(1.,0.,0.);
+      if(length((q-vec2(.04,.94))*vec2(1.6,1.))<.018&&mod(t,1.)<.6) c=vec3(1.,0.,0.);
     }
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
@@ -163,11 +167,13 @@ const say = text => { $('sub').textContent = text; };
 
 function setState(s) {
   state = s;
-  if (s === 'work1') say('Laporan ini harus selesai malam ini. (Tahan Spasi)');
-  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok. …Dari luar kamar? Cek CCTV di Mac.'); }
+  if (s === 'work1') say('Laporan ini harus selesai malam ini. (Duduk, lalu klik komputer.)');
+  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok. …Dari luar kamar? Cek CCTV di komputer.'); }
   if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah." Lanjut kerja.');
   if (s === 'knock2') { knock(5, 1); say('Ketukan lagi. Lebih keras.'); }
   if (s === 'end') {
+    pc = false;
+    canvas.style.cursor = '';
     document.exitPointerLock?.();
     $('lockhint').hidden = true;
     setTimeout(() => {
@@ -179,49 +185,78 @@ function setState(s) {
   buttons();
 }
 function buttons() {
-  $('walk').hidden = seated || state === 'intro' || state === 'end';
-  $('sit').hidden = state === 'intro' || state === 'end' || state === 'reveal' || watching || !(seated || nearChair());
+  const over = state === 'intro' || state === 'end';
+  $('walk').hidden = seated || over;
+  $('sit').hidden = over || state === 'reveal' || pc || !(seated || nearChair());
   $('sit').textContent = seated ? 'Berdiri (E)' : 'Duduk (E)';
-  $('work').hidden = !seated || watching || !(state === 'work1' || state === 'work2');
-  $('cam').hidden = !seated || !(watching || state === 'knock1' || state === 'knock2');
-  $('cam').textContent = watching ? 'Tutup CCTV (C)' : 'CCTV (C)';
+  $('work').hidden = !canWork();
+  $('leave').hidden = !pc || over || state === 'reveal';
+  $('cross').hidden = pc || over;
+  document.body.classList.toggle('pc', pc);
 }
-function toggleCam() {
-  if ($('cam').hidden || state === 'reveal') return;
-  watching = !watching;
-  watched = 0;
-  if (watching) { say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); }
-  else if (state === 'knock1') setState('work2');
+const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2');
+
+// Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
+const desktop = createDesktop(g, {
+  progress: () => progress,
+  locked: () => state === 'reveal' || state === 'end',
+  onCamOpen() { watching = true; watched = 0; say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); },
+  onCamClose() { watching = false; if (state === 'knock1') setState('work2'); }
+});
+function enterPC() {
+  if (pc || !seated || state === 'intro' || state === 'end') return;
+  pc = true; hover = false; working = false;
+  keys.clear();
+  document.exitPointerLock?.();
+  fx.setSharp(true);
+  lockHint();
   buttons();
 }
-
-function drawUI() {
-  g.fillStyle = '#e9ebef'; g.fillRect(0, 0, 960, 600);
-  g.fillStyle = '#2b2f3a'; g.fillRect(0, 0, 960, 56);
-  g.fillStyle = '#fff'; g.font = 'bold 40px monospace'; g.fillText('Laporan_Q4.docx — 23:47', 24, 42);
-  g.fillStyle = '#555';
-  for (let i = 0; i < Math.floor(progress / 4); i++) g.fillRect(60, 90 + (i % 17) * 24, 420 + (i * 137) % 400, 9);
-  g.fillStyle = '#ccc'; g.fillRect(60, 530, 840, 22);
-  g.fillStyle = '#2f7cf6'; g.fillRect(60, 530, 8.4 * progress, 22);
-  g.fillStyle = '#222'; g.font = 'bold 40px monospace'; g.fillText(`${Math.floor(progress)}%`, 60, 580);
-  uiTex.needsUpdate = true;
+function leavePC() {
+  if (!pc || state === 'reveal') return;
+  desktop.close('cam');
+  desktop.up();
+  pc = false; working = false;
+  canvas.style.cursor = '';
+  fx.setSharp(false);
+  lockCursor();
+  lockHint();
+  buttons();
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+// x, y: piksel layar; tanpa argumen = crosshair di tengah
+function aim(x, y) {
+  if (!screen) return null;
+  if (x === undefined) ndc.set(0, 0);
+  else ndc.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2).divideScalar(OVERSCAN);
+  camera.updateMatrixWorld();
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObject(screen)[0] ?? null;
+}
+const toDesktop = hit => [hit.uv.x * ui.width, (1 - hit.uv.y) * ui.height];
+function fitScreen() {
+  if (!screen) return;
+  const { width, height } = screen.geometry.parameters;
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / OVERSCAN;
+  const dist = Math.max(height, width / camera.aspect) * 1.3 / (2 * tan);
+  SCREEN_VIEW.set(screen.position.x, screen.position.y, screen.position.z - dist);
 }
 
 function update(dt, t) {
-  if (working && !$('work').hidden) {
+  if ((working || desktop.holding) && canWork()) {
     progress = Math.min(100, progress + dt * 6);
     if ((keyT -= dt) < 0) { tone(1500 + Math.random() * 700, 0.025, 0.03, 0, 'square'); keyT = 0.09 + Math.random() * 0.12; }
-    if (state === 'work1' && progress >= 40) { working = false; setState('knock1'); }
-    else if (state === 'work2' && progress >= 75) { working = false; setState('knock2'); }
+    if (state === 'work1' && progress >= 40) { working = false; desktop.up(); setState('knock1'); }
+    else if (state === 'work2' && progress >= 75) { working = false; desktop.up(); setState('knock2'); }
   }
   if (watching) {
     watched += dt;
-    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Kosong. Tidak ada apa-apa. Tutup CCTV.');
+    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Kosong. Tidak ada apa-apa. Tutup jendela CCTV.');
     if (state === 'knock2' && watched > 5) {
       state = 'reveal'; watched = 0; bot.visible = true;
       tone(55, 3, 0.8, 0, 'sawtooth');
       say('…Itu apa?');
-      buttons(); $('cam').hidden = true;
+      buttons();
     }
     if (state === 'reveal') {
       if (watched > 3) say('Dia tidak bergerak. Dia hanya… menatap kamera.');
@@ -231,16 +266,18 @@ function update(dt, t) {
   const glitch = state === 'reveal' ? Math.max(0, 1 - watched * 1.6) : 0;
   screenMat.uniforms.noise.value = glitch;
   screenMat.uniforms.cam.value = watching ? 1 : 0;
-  screenMat.uniforms.map.value = watching ? feed.texture : uiTex;
   screenMat.uniforms.t.value = t;
 
-  zoom += ((watching ? 1 : 0) - zoom) * Math.min(1, dt * 4);
+  zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
   if (!seated) { walk(dt); buttons(); }
   eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
   camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
-  const y = THREE.MathUtils.lerp(yaw, Math.PI, zoom);
-  const p = THREE.MathUtils.lerp(pitch, -0.02, zoom);
+  const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
+  const p = THREE.MathUtils.lerp(pitch, 0, zoom);
   camera.rotation.set(p, y, 0, 'YXZ');
+  hover = !pc && seated && state !== 'intro' && state !== 'end' && !!aim();
+  if (outline) outline.visible = hover;
+  $('work').hidden = !canWork();
 }
 
 // Input: mouse memakai pointer lock, layar sentuh digeser
@@ -251,10 +288,10 @@ function lockCursor() {
   if (mouse && !locked()) canvas.requestPointerLock()?.catch(() => {});   // gagal: pemain bisa klik lagi
 }
 function lockHint() {
-  $('lockhint').hidden = !mouse || locked() || state === 'intro' || state === 'end';
+  $('lockhint').hidden = !mouse || locked() || pc || state === 'intro' || state === 'end';
 }
 function look(dx, dy) {
-  if (watching) return;
+  if (pc) return;
   yaw -= dx * 0.0025;
   pitch = THREE.MathUtils.clamp(pitch - dy * 0.0025, -0.8, 0.8);
 }
@@ -262,15 +299,29 @@ document.addEventListener('pointerlockchange', () => {
   if (!locked()) { keys.clear(); working = false; }
   lockHint();
 });
-let drag = null;
+let drag = null, tap = null;
 canvas.addEventListener('pointerdown', e => {
-  if (e.pointerType !== 'mouse') { drag = [e.clientX, e.clientY]; return; }
-  if (locked()) { if (e.button === 0) working = true; }   // tahan klik kiri = kerja
+  if (pc) {
+    const hit = e.button === 0 && zoom > 0.9 && aim(e.clientX, e.clientY);
+    if (hit) { desktop.down(...toDesktop(hit)); buttons(); }
+    return;
+  }
+  if (e.pointerType !== 'mouse') { drag = [e.clientX, e.clientY]; tap = [...drag]; return; }
+  if (locked()) { if (e.button === 0 && hover) enterPC(); }
   else if (state !== 'intro') lockCursor();
 });
-addEventListener('pointerup', () => { keys.delete('KeyW'); drag = null; working = false; });
-addEventListener('pointercancel', () => { keys.delete('KeyW'); drag = null; working = false; });
+addEventListener('pointerup', e => {
+  if (tap && Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 10 && seated && aim(e.clientX, e.clientY)) enterPC();
+  keys.delete('KeyW'); drag = tap = null; working = false; desktop.up();
+});
+addEventListener('pointercancel', () => { keys.delete('KeyW'); drag = tap = null; working = false; desktop.up(); });
 addEventListener('pointermove', e => {
+  if (pc) {
+    const hit = aim(e.clientX, e.clientY);
+    canvas.style.cursor = hit ? 'pointer' : '';
+    if (hit) desktop.move(...toDesktop(hit));
+    return;
+  }
   if (locked()) { look(e.movementX, e.movementY); return; }
   if (!drag) return;
   look(drag[0] - e.clientX, drag[1] - e.clientY);   // sentuh: gambar mengikuti jari
@@ -279,13 +330,14 @@ addEventListener('pointermove', e => {
 $('work').addEventListener('pointerdown', () => { working = true; });
 $('walk').addEventListener('pointerdown', () => { keys.add('KeyW'); });
 $('sit').addEventListener('click', e => { e.currentTarget.blur(); toggleSit(); });
-$('cam').addEventListener('click', e => { e.currentTarget.blur(); toggleCam(); });
+$('leave').addEventListener('click', e => { e.currentTarget.blur(); leavePC(); });
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code.startsWith('Arrow')) e.preventDefault();
-  if (e.code === 'KeyE' && !e.repeat) toggleSit();
+  if (e.code === 'KeyE' && !e.repeat) pc ? leavePC() : toggleSit();
+  if (e.code === 'Escape') leavePC();
   if (e.code === 'Space' && state !== 'intro') { e.preventDefault(); working = true; }
-  if (e.code === 'KeyC' && !e.repeat) toggleCam();
+  if (e.code === 'KeyC' && !e.repeat && pc) { desktop.front === 'cam' ? desktop.close('cam') : desktop.open('cam'); buttons(); }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') working = false; });
 addEventListener('blur', () => { keys.clear(); working = false; });
@@ -296,6 +348,7 @@ addEventListener('resize', () => {
   camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * OVERSCAN));
   snap.value.set(110 * Math.max(1, camera.aspect), 110 * Math.max(1, 1 / camera.aspect)).multiplyScalar(OVERSCAN);
   camera.updateProjectionMatrix();
+  fitScreen();
   fx.resize();
 });
 const fx = createFX(renderer, scene, camera);
@@ -313,11 +366,11 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     if (o.isMesh && o.material.name === 'display') { box.expandByObject(o); o.visible = false; }
   });
   const size = box.getSize(V()), center = box.getCenter(V());
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(size.x, size.y), screenMat);
+  screen = new THREE.Mesh(new THREE.PlaneGeometry(size.x, size.y), screenMat);
   screen.position.set(center.x, center.y, box.min.z - 0.1);
   screen.rotation.y = Math.PI;
   scene.add(screen);
-  SCREEN_VIEW.set(center.x, center.y, box.min.z - size.y * 1.05);
+  fitScreen();
   const realtime = scene.children.filter(o => o.isLight);
   let note = '';
   try {
@@ -363,6 +416,19 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   }
   air.group.visible = fx.high;
   jitter(scene);   // setelah bake: material hasil clone ikut dipasang
+  // Outline putih di sekeliling layar saat dibidik
+  outline = new THREE.Group();
+  const white = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.4, 2.4) });
+  const T = 0.07;
+  for (const [w, h, x, y] of [[size.x + T * 2, T, 0, size.y / 2], [size.x + T * 2, T, 0, -size.y / 2], [T, size.y, size.x / 2, 0], [T, size.y, -size.x / 2, 0]]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h + (h === T ? T / 2 : 0), 0.04), white);
+    bar.position.set(x, y, 0);
+    outline.add(bar);
+  }
+  outline.position.copy(screen.position);
+  outline.position.z -= 0.05;
+  outline.visible = false;
+  scene.add(outline);
   window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
@@ -378,7 +444,8 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
     renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1);
     if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
-    drawUI();
+    desktop.draw();
+    uiTex.needsUpdate = true;
     if (watching) {
       screen.visible = false;
       renderer.setRenderTarget(feed);

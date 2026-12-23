@@ -5,6 +5,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:1
 canvas{display:block;image-rendering:pixelated}
 #lockhint{position:fixed;top:16px;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 4px #000;pointer-events:none}
 #sub{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);width:min(620px,90%);text-align:center;text-shadow:0 1px 4px #000}
+#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
+#sub{pointer-events:none}
+body.pc #sub{top:8px;bottom:auto}
 #bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
 button{background:none;color:#eee;border:0;border-bottom:1px solid #fff5;padding:12px 18px;font:inherit;letter-spacing:.08em;text-shadow:0 1px 4px #000;cursor:pointer}
 button:hover,button:focus-visible,button:active{background:#eee;color:#000;text-shadow:none;outline:0}
@@ -25,13 +28,14 @@ nav button:hover:enabled,nav button:focus-visible{background:linear-gradient(90d
 @media (prefers-reduced-motion:reduce){#title{animation:none}}
 </style>
 <div id="sub"></div>
+<div id="cross" hidden></div>
 <div id="lockhint" hidden>Klik untuk mengunci kursor (Esc untuk lepas)</div>
-<div id="bar"><button id="walk" hidden>Maju (WASD)</button><button id="sit" hidden>Berdiri (E)</button><button id="work" hidden>Kerja (tahan Spasi)</button><button id="cam" hidden>CCTV (C)</button></div>
+<div id="bar"><button id="walk" hidden>Maju (WASD)</button><button id="sit" hidden>Berdiri (E)</button><button id="work" hidden>Kerja (tahan Spasi)</button><button id="leave" hidden>Keluar komputer (E)</button></div>
 <div id="ov">
 <canvas id="title" role="img" aria-label="LEMBUR"></canvas>
 <p class="tag">Malam Pertama</p>
 <nav><button id="start" disabled>Memuat…</button><button id="help" aria-expanded="false">Cara Main</button><button id="quality">Grafik: Tinggi</button></nav>
-<p id="how" hidden>Pandemi. Jason bekerja dari rumah, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan, E untuk berdiri/duduk, Spasi untuk kerja, C untuk CCTV. Pakai headphone.</p>
+<p id="how" hidden>Pandemi. Jason bekerja dari rumah, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan, E untuk duduk/berdiri, klik komputer untuk memakainya (E untuk keluar), Spasi untuk kerja, C untuk CCTV. Pakai headphone.</p>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js","three/src/":"https://cdn.jsdelivr.net/npm/three@0.186.0/src/","three-gpu-baker":"https://cdn.jsdelivr.net/npm/three-gpu-baker@1.0.1/dist/index.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
 <script type="module" src="game.js"></script>
