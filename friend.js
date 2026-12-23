@@ -151,6 +151,13 @@ export async function createFriend() {
     friend.localToWorld(pizza.position.copy(PIZZA_AT).setY(PIZZA_AT.y + bob));
     pizza.quaternion.copy(friend.quaternion);
   };
+  // siluet hitam penuh (badan + pizza); material asli dikembalikan saat dimatikan
+  const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  friend.silhouette = on => [friend, pizza].forEach(root => root.traverse(o => {
+    if (!o.isMesh) return;
+    o.userData.material ??= o.material;
+    o.material = on ? black : o.userData.material;
+  }));
   friend.visible = pizza.visible = false;
   return { friend, pizza };
 }

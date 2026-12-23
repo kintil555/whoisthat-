@@ -19,6 +19,13 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
   const look = { yaw: Math.PI, pitch: 0 };
   let phase = 'off', t = 0, beat = 0, leg = 0, dist = 0, stride = 0;
   friend.rotation.order = 'YXZ';   // miring dihitung relatif arah hadap
+  // cahaya redup di luar pintu supaya siluet Raka terbaca di gelap
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(12, 18), new THREE.MeshBasicMaterial({ color: 0x35415e }));
+  glow.position.set(27, 8, -21);
+  glow.rotation.y = Math.PI;
+  glow.visible = false;
+  door.parent.add(glow);
+  const silhouette = on => { friend.silhouette(on); glow.visible = on; };
 
   // nada yang membesar pelan (dengung / gesekan), beda dengan tone() yang langsung memukul
   function swell(freq, to, dur, vol, type = 'sawtooth') {
@@ -33,17 +40,17 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     o.start(s);
     o.stop(s + dur);
   }
-  // hentakan kaget: semburan derau + akor sumbang
+  // hentakan kaget: rekaman jumpscare, di-decode sejak adegan mulai supaya siap tepat waktu
+  const clip = fetch('jumpscare.mp3').then(r => r.arrayBuffer());
+  let sound;
+  const loadSound = () => sound ??= clip.then(data => audio().decodeAudioData(data));
   function stinger() {
-    const ac = audio(), buffer = ac.createBuffer(1, ac.sampleRate * 0.6, ac.sampleRate), d = buffer.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-    const n = ac.createBufferSource(), a = ac.createGain();
-    n.buffer = buffer;
-    a.gain.value = 0.7;
-    n.connect(a).connect(ac.destination);
-    n.start();
-    [622, 659, 932, 988].forEach(f => tone(f, 0.9, 0.16, 0, 'sawtooth'));
-    tone(70, 0.9, 0.9);
+    loadSound().then(buffer => {
+      const ac = audio(), n = ac.createBufferSource();
+      n.buffer = buffer;
+      n.connect(ac.destination);
+      n.start();
+    }).catch(e => console.warn('Suara jumpscare gagal diputar:', e));
   }
   const heartbeat = vol => { tone(62, 0.16, vol); tone(52, 0.18, vol * 0.7, 0.17); };
   // kamera Jason mengikuti Raka dengan halus
@@ -57,6 +64,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     phase = 'scare'; t = 0; beat = 1.2;
     look.yaw = Math.PI; look.pitch = 0;
     pos.copy(DOLLY_FROM);
+    loadSound().catch(() => {});
     tone(220, 1.6, 0.15, 0, 'sawtooth');   // derit panjang
   }
 
@@ -68,6 +76,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     if (passed(4.4)) say();
     if (passed(PEEK_AT)) {
       friend.stand();
+      silhouette(true);   // masih di luar pintu: hitam penuh
       friend.visible = pizza.visible = true;
       friend.position.copy(HIDDEN);
       friend.rotation.set(0, Math.PI, 0);
@@ -75,6 +84,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     }
     if (passed(HOLD_AT + 0.35)) heartbeat(0.4);
     if (passed(LUNGE_AT)) {
+      silhouette(false);   // nongol: warna normal
       stinger();
       say('Raka|DOR!!', 'Raka|Hahaha! Mukamu pucat banget, Jason.', 'Jason|Raka?! Bikin jantungan aja…', 'Raka|Nih, kubawain pizza. Aku numpang nemenin, ya.');
     }
