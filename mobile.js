@@ -1,7 +1,20 @@
 // Kontrol HP: joystick nipplejs untuk jalan + layar penuh
 const $ = id => document.getElementById(id);
 
-export const touch = matchMedia('(pointer: coarse)').matches;
+// awalnya ditebak dari perangkat (HP/tablet tanpa hover), lalu mengikuti input yang benar-benar dipakai,
+// jadi laptop layar sentuh tidak dipaksa memakai joystick
+export let touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
+let onChange = () => {};
+export const onModeChange = fn => { onChange = fn; };
+function setTouch(value) {
+  if (value === touch) return;
+  touch = value;
+  document.body.classList.toggle('touch', touch);
+  onChange();
+}
+// capture: mode sudah benar sebelum handler game memproses input yang sama
+for (const type of ['pointerdown', 'pointermove']) addEventListener(type, e => setTouch(e.pointerType === 'touch'), true);
+addEventListener('keydown', () => setTouch(false), true);
 export const stick = { x: 0, y: 0 };   // -1..1, y positif = maju
 
 const root = document.documentElement;

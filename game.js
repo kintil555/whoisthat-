@@ -9,7 +9,7 @@ import { createDesktop } from './desktop.js';
 import { createFriend } from './friend.js';
 import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
-import { touch, stick, showStick, goFullscreen } from './mobile.js';
+import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -352,13 +352,14 @@ function update(dt, t) {
 // Input: mouse memakai pointer lock, layar sentuh digeser
 const canvas = renderer.domElement;
 const locked = () => document.pointerLockElement === canvas;
-const mouse = matchMedia('(pointer: fine)').matches;
 function lockCursor() {
-  if (mouse && !locked()) canvas.requestPointerLock()?.catch(() => {});   // gagal: pemain bisa klik lagi
+  if (!touch && !locked()) canvas.requestPointerLock()?.catch(() => {});   // gagal: pemain bisa klik lagi
 }
 function lockHint() {
-  $('lockhint').hidden = !mouse || locked() || pc || state === 'intro' || state === 'end';
+  $('lockhint').hidden = touch || locked() || pc || state === 'intro' || state === 'end';
 }
+// ganti mouse <-> sentuh: tombol, joystick, dan petunjuk kursor ikut menyesuaikan
+onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
   if (pc) return;
   yaw -= dx * 0.0025;
