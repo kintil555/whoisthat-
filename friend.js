@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const SCALE = 5.2, X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+const SCALE = 5.2, WALK_FRAMES = 16, X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 
 // base: koordinat asli (tinggi ±1.75, menghadap +z, pusat di x=0)
-function pose(base, sit) {
+// step: fase langkah (radian), tanpa nilai = berdiri diam
+function pose(base, sit, step) {
   const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
   const turn = (pivot, axis, a) => v.sub(pivot).applyAxisAngle(axis, a).add(pivot);
   for (let i = 0; i < p.count; i++) {
@@ -17,6 +18,12 @@ function pose(base, sit) {
       turn(shoulder, Z, down);
       if (x > 0.48) turn(new THREE.Vector3(side * 0.28, 0, 0).setY(1.15), X, -1.35);
     } else if (sit && v.y < 0.92) turn(new THREE.Vector3(v.x, 0.92, 0), X, -Math.PI / 2);   // kaki selonjor
+    else if (step !== undefined && v.y < 0.92) {
+      // lutut menekuk saat kaki berayun ke depan, lalu seluruh kaki berayun dari pinggul
+      const bend = Math.max(0, -side * Math.cos(step)) * 0.9, y = v.y;
+      if (y < 0.5) turn(new THREE.Vector3(v.x, 0.5, 0), X, bend * Math.min(1, (0.5 - y) / 0.1));
+      turn(new THREE.Vector3(v.x, 0.92, 0), X, side * Math.sin(step) * 0.5 * Math.min(1, (0.92 - y) / 0.15));
+    }
     p.setXYZ(i, v.x, v.y, v.z);
   }
   out.computeVertexNormals();
@@ -54,7 +61,15 @@ export async function createFriend() {
   phone.visible = false;
   friend.add(phone);
 
-  friend.sit = () => { meshes.forEach((m, i) => { m.geometry = pose(parts[i][0], true); }); phone.visible = true; };
+  // frame jalan dipanggang sekali: ganti geometri saja, patah-patah ala PS1
+  const stand = meshes.map(m => m.geometry);
+  const frames = Array.from({ length: WALK_FRAMES }, (_, f) =>
+    parts.map(([g]) => pose(g, false, f / WALK_FRAMES * Math.PI * 2)));
+  const use = set => meshes.forEach((m, i) => { m.geometry = set[i]; });
+  let sitting;
+  friend.stand = () => { use(stand); phone.visible = false; };
+  friend.walk = phase => use(frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES]);
+  friend.sit = () => { use(sitting ??= parts.map(([g]) => pose(g, true))); phone.visible = true; };
   friend.visible = pizza.visible = false;
   return { friend, pizza };
 }

@@ -7,6 +7,7 @@ import { createFX, createAtmosphere, OVERSCAN } from './fx.js';
 import { initMenu } from './menu.js';
 import { createDesktop } from './desktop.js';
 import { createFriend } from './friend.js';
+import { createVisit } from './visit.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -124,43 +125,13 @@ scene.add(friend, pizza);
 const door = new THREE.Group();   // engsel
 door.position.set(22.1, 0, -26.75);
 scene.add(door);
-let doorOpen = false, scene_t = 0;
 const nearDoor = () => !seated && pos.x > 19 && pos.z > -34;
 function openDoor() {
-  if (state !== 'door' || doorOpen || !nearDoor()) return;
-  doorOpen = true; scene_t = 0;
+  if (state !== 'door' || !nearDoor()) return;
   keys.clear();
   setState('visit');
-  tone(220, 0.9, 0.15, 0, 'sawtooth');   // derit
+  visit.start();
 }
-// Adegan: pintu terbuka, kosong, teman muncul, masuk, duduk di kasur
-function visit(dt) {
-  door.rotation.y += ((doorOpen ? -1.75 : 0) - door.rotation.y) * Math.min(1, dt * 3);
-  if (state !== 'visit') return;
-  const before = scene_t;
-  scene_t += dt;
-  const passed = at => before < at && scene_t >= at;
-  if (passed(1)) say('Jason|…Tidak ada siapa-siapa.');
-  if (passed(3.2)) {
-    friend.visible = pizza.visible = true;
-    friend.position.set(24.3, 0, -28);
-    friend.rotation.y = Math.PI;
-    tone(400, 0.35, 0.6, 0, 'square'); tone(90, 0.5, 0.8);
-    say('Raka|DOR!!', 'Raka|Hahaha! Mukamu pucat banget, Jason.', 'Jason|Raka?! Bikin jantungan aja…', 'Raka|Nih, kubawain pizza. Aku numpang nemenin, ya.');
-    pizza.position.set(24.3, 6.9, -29);
-  }
-  if (scene_t > 3.3 && !talking()) {
-    friend.sit();
-    friend.position.set(10, -0.4, -48);
-    friend.rotation.y = Math.PI / 2;
-    pizza.position.set(17, 4.5, -45.5);
-    doorOpen = false;
-    state = 'hangout';
-    say('Raka rebahan di kasur sambil main hp.', 'Raka|Santai, kerja aja. Aku di sini.', 'Jason|Setidaknya malam ini aku nggak sendirian.');
-  }
-}
-
-
 // Audio sintetis
 let ac;
 function tone(freq, dur, vol, when = 0, type = 'sine') {
@@ -175,6 +146,18 @@ function tone(freq, dur, vol, when = 0, type = 'sine') {
   o.stop(s + dur);
 }
 const knock = (n, vol) => { for (let i = 0; i < n; i++) { tone(130, 0.18, vol, i * 0.42); tone(70, 0.25, vol, i * 0.42, 'triangle'); } };
+
+// Adegan teman muncul (visit.js)
+const visit = createVisit({
+  friend, pizza, door, pos, tone,
+  audio: () => ac,
+  say: (...text) => say(...text),
+  talking: () => talking(),
+  done() {
+    state = 'hangout';
+    say('Raka rebahan di kasur sambil main hp.', 'Raka|Santai, kerja aja. Aku di sini.', 'Jason|Setidaknya malam ini aku nggak sendirian.');
+  }
+});
 
 // Cerita
 let state = 'intro', progress = 0, working = false, watching = false, watched = 0, keyT = 0;
@@ -323,15 +306,16 @@ function update(dt, t) {
   screenMat.uniforms.t.value = t;
 
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
-  visit(dt);
   if (state === 'hangout' && !talking()) setState('end');
-  if (state === 'visit') { yaw = Math.PI; pitch = 0; pos.set(24.2, STAND_Y, -33); }
+  if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
   else if (!seated && state !== 'hangout') { walk(dt); buttons(); }
   eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
   camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
   const p = THREE.MathUtils.lerp(pitch, 0, zoom);
-  camera.rotation.set(p, y, 0, 'YXZ');
+  const { shake, lens } = visit.fx;
+  camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 'YXZ');
+  if (camera.zoom !== lens) { camera.zoom = lens; camera.updateProjectionMatrix(); }
   hover = !pc && seated && state !== 'intro' && state !== 'end' && !!aim();
   drawOutline();
   $('work').hidden = !canWork();
@@ -502,7 +486,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     // Lampu berkedip saat ada ketukan; di menu kamera bergoyang pelan
     const tense = state === 'knock2';
     const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
-    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1);
+    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1) * visit.fx.dim;
     if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
     desktop.draw();
     uiTex.needsUpdate = true;
@@ -513,7 +497,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
       renderer.setRenderTarget(null);
       screen.visible = true;
     }
-    fx.render(t, tense && state !== 'door' ? 0.4 : 0);
+    fx.render(t, tense && state !== 'door' ? 0.4 : visit.fx.fear);
   });
 }, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
 () => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });
