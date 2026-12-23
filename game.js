@@ -8,6 +8,7 @@ import { initMenu } from './menu.js';
 import { createDesktop } from './desktop.js';
 import { createFriend } from './friend.js';
 import { createVisit } from './visit.js';
+import { createDinner } from './dinner.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -32,6 +33,7 @@ light(0x8899bb, 14, V(24, 17, -15), 45);      // ruang luar (terlihat CCTV)
 
 // Kamera pemain (duduk di kursi)
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 300);
+scene.add(camera);   // supaya benda di tangan (anak kamera) ikut dirender
 const SEAT = V(12.3, 7.4, -34.8);
 const SCREEN_VIEW = V(12.25, 5, -31.6);
 let yaw = Math.PI, pitch = -0.28, zoom = 0;
@@ -54,7 +56,8 @@ const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
-  if (state === 'visit' || state === 'hangout') return;
+  if (state === 'visit' || state === 'dinner') return;
+  if (state === 'eat' && !pc && nearPizza()) return startDinner();
   if (state === 'door' && !pc && nearDoor()) return openDoor();
   if (state === 'intro' || state === 'end' || pc) return;
   if (seated) {
@@ -132,6 +135,12 @@ function openDoor() {
   setState('visit');
   visit.start();
 }
+const nearPizza = () => !seated && Math.hypot(pos.x - 17, pos.z + 45.5) < 9;
+function startDinner() {
+  keys.clear();
+  setState('dinner');
+  dinner.start(yaw, pitch);
+}
 // Audio sintetis
 let ac;
 function tone(freq, dur, vol, when = 0, type = 'sine') {
@@ -154,9 +163,15 @@ const visit = createVisit({
   say: (...text) => say(...text),
   talking: () => talking(),
   done() {
-    state = 'hangout';
-    say('Raka rebahan di kasur sambil main hp.', 'Raka|Santai, kerja aja. Aku di sini.', 'Jason|Setidaknya malam ini aku nggak sendirian.');
+    setState('work3');
   }
+});
+// Adegan makan pizza bareng (dinner.js)
+const dinner = createDinner({
+  friend, camera, pos, tone, knock: (n, vol) => knock(n, vol),
+  say: (...text) => say(...text),
+  talking: () => talking(),
+  done() { setState('end'); }
 });
 
 // Cerita
@@ -195,6 +210,11 @@ function setState(s) {
   if (s === 'work2') say('Jason|Tidak ada siapa-siapa. Mungkin cuma suara rumah.', 'Jason|Laporannya masih nunggu.');
   if (s === 'knock2') { knock(5, 1); say('Jason|Ketukan lagi.', 'Jason|Lebih keras.'); }
   if (s === 'door') say('Jason|CCTV juga kosong.', 'Jason|Aku harus lihat pintunya langsung.');
+  if (s === 'work3') say('Raka rebahan di kasur sambil main hp.', 'Raka|Santai, kelarin dulu kerjaanmu. Pizzanya aku jagain.', 'Jason|Oke. Tinggal dikit lagi.');
+  if (s === 'eat') {
+    leavePC();
+    say('Jason|Selesai! Laporan_Q4 akhirnya kelar.', 'Raka|Nah, gitu dong. Sini, makan pizzanya keburu dingin.');
+  }
   if (s === 'end') {
     say();
     pc = false;
@@ -211,16 +231,17 @@ function setState(s) {
 }
 function buttons() {
   const over = state === 'intro' || state === 'end';
-  $('walk').hidden = seated || over || state === 'visit' || state === 'hangout';
-  $('sit').hidden = over || state === 'visit' || pc || !(seated || nearChair() || (state === 'door' && nearDoor()));
-  $('sit').textContent = seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
+  $('walk').hidden = seated || over || state === 'visit' || state === 'dinner';
+  $('sit').hidden = over || state === 'visit' || state === 'dinner' || pc ||
+    !(seated || nearChair() || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
+  $('sit').textContent = state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
   $('cam').hidden = !pc || watching || over;
   $('leave').hidden = !pc || over;
   $('cross').hidden = pc || over;
   document.body.classList.toggle('pc', pc);
 }
-const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2');
+const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2' || state === 'work3');
 
 // Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
 const desktop = createDesktop(g, {
@@ -294,6 +315,7 @@ function update(dt, t) {
     if ((keyT -= dt) < 0) { tone(1500 + Math.random() * 700, 0.025, 0.03, 0, 'square'); keyT = 0.09 + Math.random() * 0.12; }
     if (state === 'work1' && progress >= 40) { working = false; desktop.up(); setState('knock1'); }
     else if (state === 'work2' && progress >= 75) { working = false; desktop.up(); setState('knock2'); }
+    else if (state === 'work3' && progress >= 100) { working = false; desktop.up(); setState('eat'); }
   }
   if (watching) {
     watched += dt;
@@ -306,9 +328,9 @@ function update(dt, t) {
   screenMat.uniforms.t.value = t;
 
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
-  if (state === 'hangout' && !talking()) setState('end');
   if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
-  else if (!seated && state !== 'hangout') { walk(dt); buttons(); }
+  else if (state === 'dinner') ({ yaw, pitch } = dinner.update(dt));
+  else if (!seated) { walk(dt); buttons(); }
   eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
   camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
@@ -486,7 +508,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     // Lampu berkedip saat ada ketukan; di menu kamera bergoyang pelan
     const tense = state === 'knock2';
     const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
-    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1) * visit.fx.dim;
+    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1) * visit.fx.dim * dinner.fx.dim;
     if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
     desktop.draw();
     uiTex.needsUpdate = true;

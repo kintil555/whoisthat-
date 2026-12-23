@@ -99,7 +99,8 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked, aler
       if (p > 0) box(w.x + 40, w.y + w.h - 80, (w.w - 80) * p / 100, 16, 8, '#2f7cf6');
       text(`${Math.floor(p)}%  —  tahan klik / Spasi untuk mengetik`, w.x + 40, w.y + w.h - 26, 22);
     }
-    if (id === 'note') tasks.forEach(([label, done], i) => {
+    if (id === 'note') tasks.forEach(([label, checked], i) => {
+      const done = checked || (i === 0 && progress() >= 100);
       const y = w.y + TITLE + 26 + i * 48;
       box(w.x + 20, y, 28, 28, 6, done ? '#2f7cf6' : '#ccc');
       if (done) text('✓', w.x + 24, y + 23, 24, '#fff', 'bold');

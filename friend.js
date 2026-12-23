@@ -15,6 +15,7 @@ const UPPER = 0.28, FORE = 0.22;            // panjang lengan atas & bawah
 const HOLD = {
   pizza: { wrist: [0.2, 1.175, 0.25], fingers: [-0.15, 0, 1], palm: [0, 1, 0] },    // menopang dari bawah
   phone: { wrist: [0.1, 1.1, 0.2], fingers: [-0.3, 0.5, 1], palm: [-1, 0.5, 0] },   // memegang dari samping
+  bite: { wrist: [0.09, 1.45, 0.17], fingers: [-0.5, 0.6, 0.3], palm: [-0.5, 0, -1] },   // menyuap
 };
 
 // rotasi dari T-pose (lengan searah sumbu x, telapak ke bawah) ke arah baru
@@ -76,9 +77,9 @@ function gait(p) {
 }
 
 // hold: benda yang dipegang; step: fase langkah (radian), tanpa nilai = berdiri diam
-function pose(base, sit, step) {
+function pose(base, sit, step, bite) {
   const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
-  const arms = [-1, 1].map(side => rig(side, sit ? HOLD.phone : HOLD.pizza));
+  const arms = [-1, 1].map(side => rig(side, bite && side < 0 ? HOLD.bite : sit ? HOLD.phone : HOLD.pizza));
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const side = v.x < 0 ? -1 : 1, x = Math.abs(v.x);
@@ -137,14 +138,15 @@ export async function createFriend() {
     set.forEach(g => g.translate(0, -floor, 0));
     return { set, bob: -floor };
   });
-  let bob = 0, sitting;
+  let bob = 0, sitting, biting;
   const use = (set, y = 0) => { bob = y; meshes.forEach((m, i) => { m.geometry = set[i]; }); };
   friend.stand = () => { use(stand); phone.visible = false; };
   friend.walk = phase => {
     const f = frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES];
     use(f.set, f.bob);
   };
-  friend.sit = () => { use(sitting ??= parts.map(([g]) => pose(g, true))); phone.visible = true; };
+  friend.sit = (holdPhone = true) => { use(sitting ??= parts.map(([g]) => pose(g, true))); phone.visible = holdPhone; };
+  friend.bite = () => { use(biting ??= parts.map(([g]) => pose(g, true, undefined, true))); phone.visible = false; };
   // pizza ikut posisi, arah, kemiringan, dan ayunan badan Raka
   friend.carry = () => {
     friend.updateMatrixWorld();
