@@ -6,6 +6,7 @@ import { loadLightmap, probe } from './lightmap.js';
 import { createFX, createAtmosphere, OVERSCAN } from './fx.js';
 import { initMenu } from './menu.js';
 import { createDesktop } from './desktop.js';
+import { createFriend } from './friend.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -52,7 +53,9 @@ const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
-  if (state === 'intro' || state === 'reveal' || state === 'end' || pc) return;
+  if (state === 'visit' || state === 'hangout') return;
+  if (state === 'door' && !pc && nearDoor()) return openDoor();
+  if (state === 'intro' || state === 'end' || pc) return;
   if (seated) {
     seated = false;
     working = false;
@@ -115,36 +118,48 @@ const screenMat = new THREE.ShaderMaterial({
   polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4   // vertex goyang: cegah z-fighting
 });
 
-// Animatronik (dirakit dari primitif)
-function animatronic() {
-  const a = new THREE.Group();
-  const fur = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.8, metalness: 0.2 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x111111 });
-  const eye = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const add = (geo, mat, x, y, z) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    a.add(m);
-  };
-  for (const s of [-1, 1]) {
-    add(new THREE.CapsuleGeometry(0.55, 2.6), fur, s * 0.8, 1.9, 0);
-    add(new THREE.CapsuleGeometry(0.42, 2.8), fur, s * 2, 5.4, 0);
-    add(new THREE.SphereGeometry(0.6), fur, s * 1.15, 10.4, 0);
-    add(new THREE.SphereGeometry(0.32), dark, s * 0.55, 9.3, 1.25);
-    add(new THREE.SphereGeometry(0.11), eye, s * 0.55, 9.3, 1.57);
-  }
-  add(new THREE.CapsuleGeometry(1.45, 2), fur, 0, 5.4, 0);
-  add(new THREE.SphereGeometry(1.5), fur, 0, 9, 0);
-  add(new THREE.SphereGeometry(0.75), fur, 0, 8.5, 1.15);
-  add(new THREE.BoxGeometry(1.2, 0.18, 0.3), dark, 0, 8.25, 1.85);
-  return a;
+// Teman apartemen + pintu kamar
+const { friend, pizza } = await createFriend();
+scene.add(friend, pizza);
+const door = new THREE.Group();   // engsel
+door.position.set(22.1, 0, -26.75);
+scene.add(door);
+let doorOpen = false, scene_t = 0;
+const nearDoor = () => !seated && pos.x > 19 && pos.z > -34;
+function openDoor() {
+  if (state !== 'door' || doorOpen || !nearDoor()) return;
+  doorOpen = true; scene_t = 0;
+  keys.clear();
+  setState('visit');
+  tone(220, 0.9, 0.15, 0, 'sawtooth');   // derit
 }
-const bot = animatronic();
-// Berdiri di tepi frame CCTV, dekat titik buta
-bot.position.set(31.5, 0, -22);
-bot.lookAt(cctv.position.x, 0, cctv.position.z);
-bot.visible = false;
-scene.add(bot);
+// Adegan: pintu terbuka, kosong, teman muncul, masuk, duduk di kasur
+function visit(dt) {
+  door.rotation.y += ((doorOpen ? -1.75 : 0) - door.rotation.y) * Math.min(1, dt * 3);
+  if (state !== 'visit') return;
+  const before = scene_t;
+  scene_t += dt;
+  const passed = at => before < at && scene_t >= at;
+  if (passed(1)) say('…Tidak ada siapa-siapa.');
+  if (passed(3.2)) {
+    friend.visible = pizza.visible = true;
+    friend.position.set(24.3, 0, -28);
+    friend.rotation.y = Math.PI;
+    tone(400, 0.35, 0.6, 0, 'square'); tone(90, 0.5, 0.8);
+    say('"DOR!!"', '"Hahaha! Mukamu pucat banget, Jason."', '"Raka?! Bikin jantungan aja…"', '"Nih, kubawain pizza. Aku numpang nemenin, ya."');
+    pizza.position.set(24.3, 6.9, -29);
+  }
+  if (scene_t > 3.3 && !talking()) {
+    friend.sit();
+    friend.position.set(10, -0.4, -48);
+    friend.rotation.y = Math.PI / 2;
+    pizza.position.set(17, 4.5, -45.5);
+    doorOpen = false;
+    state = 'hangout';
+    say('Raka rebahan di kasur sambil main hp.', '"Santai, kerja aja. Aku di sini."', 'Setidaknya malam ini aku nggak sendirian.');
+  }
+}
+
 
 // Audio sintetis
 let ac;
@@ -193,6 +208,7 @@ function setState(s) {
   if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', '…Dari luar kamar?', 'Padahal aku sendirian di rumah.'); }
   if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah."', 'Laporannya masih nunggu.');
   if (s === 'knock2') { knock(5, 1); say('Ketukan lagi.', 'Lebih keras.'); }
+  if (s === 'door') say('CCTV juga kosong.', 'Aku harus lihat pintunya langsung.');
   if (s === 'end') {
     say();
     pc = false;
@@ -209,12 +225,12 @@ function setState(s) {
 }
 function buttons() {
   const over = state === 'intro' || state === 'end';
-  $('walk').hidden = seated || over;
-  $('sit').hidden = over || state === 'reveal' || pc || !(seated || nearChair());
-  $('sit').textContent = seated ? 'Berdiri (E)' : 'Duduk (E)';
+  $('walk').hidden = seated || over || state === 'visit' || state === 'hangout';
+  $('sit').hidden = over || state === 'visit' || pc || !(seated || nearChair() || (state === 'door' && nearDoor()));
+  $('sit').textContent = seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
-  $('cam').hidden = !pc || watching || state === 'reveal' || over;
-  $('leave').hidden = !pc || over || state === 'reveal';
+  $('cam').hidden = !pc || watching || over;
+  $('leave').hidden = !pc || over;
   $('cross').hidden = pc || over;
   document.body.classList.toggle('pc', pc);
 }
@@ -223,10 +239,12 @@ const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || sta
 // Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
 const desktop = createDesktop(g, {
   progress: () => progress,
-  locked: () => state === 'reveal' || state === 'end',
+  locked: () => state === 'end',
   alert: () => state === 'knock1' || state === 'knock2',
   onCamOpen() { watching = true; watched = 0; say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); buttons(); },
-  onCamClose() { watching = false; if (state === 'knock1' && watched >= 4) setState('work2'); buttons(); }   // tujuan: benar-benar memeriksa
+  onCamClose() { watching = false; if (state === 'knock1' && watched >= 4) setState('work2');
+    else if (state === 'knock2' && watched >= 4) setState('door');
+    buttons(); }   // tujuan: benar-benar memeriksa
 });
 function enterPC() {
   if (pc || !seated || state === 'intro' || state === 'end') return;
@@ -238,7 +256,7 @@ function enterPC() {
   buttons();
 }
 function leavePC() {
-  if (!pc || state === 'reveal') return;
+  if (!pc) return;
   desktop.close('cam');
   desktop.up();
   pc = false; working = false;
@@ -293,25 +311,19 @@ function update(dt, t) {
   }
   if (watching) {
     watched += dt;
-    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Kosong. Tidak ada apa-apa. Tutup jendela CCTV.');
-    if (state === 'knock2' && watched > 5) {
-      state = 'reveal'; watched = 0; bot.visible = true;
-      tone(55, 3, 0.8, 0, 'sawtooth');
-      say('…Itu apa?');
-      buttons();
-    }
-    if (state === 'reveal') {
-      if (watched > 3) say('Dia tidak bergerak. Dia hanya… menatap kamera.');
-      if (watched > 7) setState('end');
-    }
+    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Kosong. Tidak ada apa-apa.');
+    if (state === 'knock2' && watched > 4 && watched - dt <= 4) say('Kosong lagi…');
   }
-  const glitch = state === 'reveal' ? Math.max(0, 1 - watched * 1.6) : 0;
+  const glitch = 0;
   screenMat.uniforms.noise.value = glitch;
   screenMat.uniforms.cam.value = watching ? 1 : 0;
   screenMat.uniforms.t.value = t;
 
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
-  if (!seated) { walk(dt); buttons(); }
+  visit(dt);
+  if (state === 'hangout' && !talking()) setState('end');
+  if (state === 'visit') { yaw = Math.PI; pitch = 0; pos.set(24.2, STAND_Y, -33); }
+  else if (!seated && state !== 'hangout') { walk(dt); buttons(); }
   eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
   camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
@@ -445,7 +457,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     };
     const center3 = V();
     probed.forEach(o => useProbe(o, new THREE.Box3().setFromObject(o).getCenter(center3).z < -26 ? inside : outside));
-    bot.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) useProbe(o, outside); });
+    [friend, pizza].forEach(g => g.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) useProbe(o, inside); }));
   } catch (error) {
     console.warn('Cahaya bake gagal dimuat, memakai lampu real-time:', error);
     note = ' (tanpa bake)';
@@ -463,6 +475,15 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     });
     renderer.shadowMap.needsUpdate = true;
   }
+  // daun pintu + gagangnya (bukan kusen) dipindah ke engsel
+  const leaf = [];
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse(o => {
+    if (!o.isMesh || /frame/i.test(o.name + o.parent.name)) return;
+    const b = new THREE.Box3().setFromObject(o);
+    if (b.min.x > 22 && b.max.x < 26.7 && b.min.z > -27.3 && b.max.z < -26.3 && b.max.y < 11) leaf.push(o);
+  });
+  leaf.forEach(o => door.attach(o));
   air.group.visible = fx.high;
   jitter(scene);   // setelah bake: material hasil clone ikut dipasang
   window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
@@ -476,7 +497,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     update(dt, t);
     air.update(t);
     // Lampu berkedip saat ada ketukan; di menu kamera bergoyang pelan
-    const tense = state === 'knock2' || state === 'reveal';
+    const tense = state === 'knock2';
     const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
     renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1);
     if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
@@ -489,7 +510,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
       renderer.setRenderTarget(null);
       screen.visible = true;
     }
-    fx.render(t, state === 'reveal' ? 1 : tense ? 0.4 : 0);
+    fx.render(t, tense && state !== 'door' ? 0.4 : 0);
   });
 }, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
 () => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });
