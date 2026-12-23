@@ -1,4 +1,4 @@
-<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@900&display=swap">
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@900&display=swap">
 <title>Lembur — Malam Pertama</title>
 <style>
 @font-face{font-family:VCR;src:url(vcr.ttf)}
@@ -16,6 +16,13 @@ button{background:none;color:#eee;border:0;border-bottom:1px solid #fff5;padding
 button:hover,button:focus-visible,button:active{background:#eee;color:#000;text-shadow:none;outline:0}
 button:disabled{opacity:.45;cursor:default;background:none;color:#eee}
 [hidden]{display:none!important}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#joystick{position:fixed;left:calc(16px + env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom));width:140px;height:140px;touch-action:none}
+#full{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:2;padding:8px 12px;font-size:20px;border:0}
+body.touch #sub{top:calc(52px + env(safe-area-inset-top));bottom:auto}
+body.touch.pc #sub{top:8px}
+body.touch #sub.done::after{content:"Ketuk ▼"}
+body.touch #bar{left:auto;right:calc(16px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));transform:none;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 180px)}
 #bar button{white-space:nowrap}
 @media (max-width:480px){#bar button{padding:12px 10px;font-size:13px;letter-spacing:0}}
 #ov{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:0 7vw;overflow:auto;background:linear-gradient(90deg,#000 0%,#000d 35%,#0006 70%,#000a)}
@@ -35,11 +42,14 @@ nav button:hover:enabled,nav button:focus-visible{background:linear-gradient(90d
 <svg id="outline"><polygon/></svg>
 <div id="lockhint" hidden>Klik untuk mengunci kursor (Esc untuk lepas)</div>
 <div id="bar"><button id="walk" hidden>Maju (WASD)</button><button id="sit" hidden>Berdiri (E)</button><button id="work" hidden>Kerja (tahan Spasi)</button><button id="cam" hidden>Lihat CCTV (C)</button><button id="leave" hidden>Keluar komputer (E)</button></div>
+<div id="joystick" hidden></div>
+<button id="full" aria-label="Layar penuh">⛶</button>
 <div id="ov">
 <canvas id="title" role="img" aria-label="LEMBUR"></canvas>
 <p class="tag">Malam Pertama</p>
 <nav><button id="start" disabled>Memuat…</button><button id="help" aria-expanded="false">Cara Main</button><button id="quality">Grafik: Tinggi</button></nav>
-<p id="how" hidden>Pandemi. Jason bekerja dari rumah, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan, E untuk duduk/berdiri, klik komputer untuk memakainya (E untuk keluar), Spasi untuk lanjut dialog dan kerja, C untuk CCTV. Pakai headphone.</p>
+<p id="how" hidden>Pandemi. Jason bekerja dari rumah, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan (HP: joystick), E untuk duduk/berdiri, klik komputer untuk memakainya (E untuk keluar), Spasi untuk lanjut dialog dan kerja, C untuk CCTV. Pakai headphone.</p>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js","three/src/":"https://cdn.jsdelivr.net/npm/three@0.186.0/src/","three-gpu-baker":"https://cdn.jsdelivr.net/npm/three-gpu-baker@1.0.1/dist/index.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
+<script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.2/dist/nipplejs.js"></script>
 <script type="module" src="game.js"></script>

@@ -9,6 +9,7 @@ import { createDesktop } from './desktop.js';
 import { createFriend } from './friend.js';
 import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
+import { touch, stick, showStick, goFullscreen } from './mobile.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -75,10 +76,13 @@ function toggleSit() {
 function walk(dt) {
   const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-  if (!f && !r) return;
-  const step = SPEED * dt / Math.hypot(f, r);
-  const x = pos.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
-  const z = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
+  let forward = f + stick.y, right = r + stick.x;
+  const length = Math.hypot(forward, right);
+  if (!length) return;
+  if (length > 1) { forward /= length; right /= length; }   // joystick tetap analog
+  const step = SPEED * dt;
+  const x = pos.x + (-Math.sin(yaw) * forward + Math.cos(yaw) * right) * step;
+  const z = pos.z + (-Math.cos(yaw) * forward - Math.sin(yaw) * right) * step;
   if (free(x, pos.z)) pos.x = x;   // per sumbu agar bisa meluncur di dinding
   if (free(pos.x, z)) pos.z = z;
 }
@@ -231,7 +235,9 @@ function setState(s) {
 }
 function buttons() {
   const over = state === 'intro' || state === 'end';
-  $('walk').hidden = seated || over || state === 'visit' || state === 'dinner';
+  const walking = !(seated || over || state === 'visit' || state === 'dinner');
+  $('walk').hidden = touch || !walking;
+  showStick(walking);
   $('sit').hidden = over || state === 'visit' || state === 'dinner' || pc ||
     !(seated || nearChair() || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
   $('sit').textContent = state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
@@ -362,22 +368,29 @@ document.addEventListener('pointerlockchange', () => {
   if (!locked()) { keys.clear(); working = false; }
   lockHint();
 });
-let drag = null, tap = null;
+let drag = null, tap = null, dragId = null;
 canvas.addEventListener('pointerdown', e => {
   if (pc) {
     const hit = e.button === 0 && zoom > 0.9 && aim(e.clientX, e.clientY);
     if (hit) { desktop.down(...toDesktop(hit)); buttons(); }
     return;
   }
-  if (e.pointerType !== 'mouse') { drag = [e.clientX, e.clientY]; tap = [...drag]; return; }
+  if (e.pointerType !== 'mouse') {
+    if (!drag) { dragId = e.pointerId; drag = [e.clientX, e.clientY]; tap = [...drag]; }
+    return;
+  }
   if (locked()) { if (e.button === 0 && hover) enterPC(); }
   else if (state !== 'intro') lockCursor();
 });
 addEventListener('pointerup', e => {
+  if (e.pointerType !== 'mouse' && (e.target === $('joystick') || $('joystick').contains(e.target))) return;
+  if (drag && e.pointerType !== 'mouse' && e.pointerId !== dragId) { keys.delete('KeyW'); working = false; desktop.up(); return; }
   if (tap && Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 10 && seated && aim(e.clientX, e.clientY)) enterPC();
   keys.delete('KeyW'); drag = tap = null; working = false; desktop.up();
 });
-addEventListener('pointercancel', () => { keys.delete('KeyW'); drag = tap = null; working = false; desktop.up(); });
+addEventListener('pointercancel', e => {
+  if (drag && e.pointerId !== dragId) return;
+  keys.delete('KeyW'); drag = tap = null; working = false; desktop.up(); });
 addEventListener('pointermove', e => {
   if (pc) {
     const hit = aim(e.clientX, e.clientY);
@@ -387,7 +400,7 @@ addEventListener('pointermove', e => {
     return;
   }
   if (locked()) { look(e.movementX, e.movementY); return; }
-  if (!drag) return;
+  if (!drag || e.pointerId !== dragId) return;
   look(drag[0] - e.clientX, drag[1] - e.clientY);   // sentuh: gambar mengikuti jari
   drag = [e.clientX, e.clientY];
 });
@@ -527,6 +540,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
 $('start').addEventListener('click', e => {
   e.currentTarget.blur();
   ac = new AudioContext();
+  if (touch) goFullscreen();
   $('ov').hidden = true;
   setState('work1');
   lockCursor();
