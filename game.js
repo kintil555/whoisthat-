@@ -163,15 +163,38 @@ const knock = (n, vol) => { for (let i = 0; i < n; i++) { tone(130, 0.18, vol, i
 
 // Cerita
 let state = 'intro', progress = 0, working = false, watching = false, watched = 0, keyT = 0;
-const say = text => { $('sub').textContent = text; };
+// Dialog gaya novel: satu halaman per argumen, Spasi / ketuk kotak untuk lanjut
+let pages = [], line = '', shown = 0, spaceUsed = false;
+const talking = () => !$('sub').hidden;
+function showPage() {
+  line = pages.shift() ?? '';
+  shown = 0;
+  $('sub').textContent = '';
+  $('sub').classList.remove('done');
+  $('sub').hidden = !line;
+}
+const say = (...text) => { pages = text; showPage(); };
+function advance() {
+  if (shown < line.length) shown = line.length;
+  else showPage();
+  typeDialog(0);
+  buttons();
+}
+function typeDialog(dt) {
+  if (!talking()) return;
+  shown = Math.min(line.length, shown + dt * 45);
+  $('sub').textContent = line.slice(0, Math.floor(shown));
+  $('sub').classList.toggle('done', shown >= line.length);
+}
 
 function setState(s) {
   state = s;
-  if (s === 'work1') say('Laporan ini harus selesai malam ini. (Duduk, lalu klik komputer.)');
-  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok. …Dari luar kamar? Cek CCTV di komputer.'); }
-  if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah." Lanjut kerja.');
-  if (s === 'knock2') { knock(5, 1); say('Ketukan lagi. Lebih keras.'); }
+  if (s === 'work1') say('Laporan ini harus selesai malam ini.', '(Duduk, lalu klik komputer.)');
+  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', '…Dari luar kamar?', 'Cek CCTV di komputer.'); }
+  if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah."', 'Lanjut kerja.');
+  if (s === 'knock2') { knock(5, 1); say('Ketukan lagi.', 'Lebih keras.'); }
   if (s === 'end') {
+    say();
     pc = false;
     canvas.style.cursor = '';
     document.exitPointerLock?.();
@@ -196,7 +219,7 @@ function buttons() {
   $('cross').hidden = pc || over;
   document.body.classList.toggle('pc', pc);
 }
-const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2');
+const canWork = () => !talking() && pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2');
 
 // Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
 const desktop = createDesktop(g, {
@@ -257,6 +280,7 @@ function fitScreen() {
 }
 
 function update(dt, t) {
+  typeDialog(dt);
   if ((working || desktop.holding) && canWork()) {
     progress = Math.min(100, progress + dt * 6);
     if ((keyT -= dt) < 0) { tone(1500 + Math.random() * 700, 0.025, 0.03, 0, 'square'); keyT = 0.09 + Math.random() * 0.12; }
@@ -342,6 +366,7 @@ addEventListener('pointermove', e => {
   look(drag[0] - e.clientX, drag[1] - e.clientY);   // sentuh: gambar mengikuti jari
   drag = [e.clientX, e.clientY];
 });
+$('sub').addEventListener('pointerdown', advance);
 $('work').addEventListener('pointerdown', () => { working = true; });
 $('walk').addEventListener('pointerdown', () => { keys.add('KeyW'); });
 $('sit').addEventListener('click', e => { e.currentTarget.blur(); toggleSit(); });
@@ -352,7 +377,11 @@ addEventListener('keydown', e => {
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.code === 'KeyE' && !e.repeat) pc ? leavePC() : toggleSit();
   if (e.code === 'Escape') leavePC();
-  if (e.code === 'Space' && state !== 'intro') { e.preventDefault(); working = true; }
+  if (e.code === 'Space' && state !== 'intro') {
+    e.preventDefault();
+    if (!e.repeat) { spaceUsed = talking(); if (spaceUsed) advance(); }
+    if (!spaceUsed) working = true;   // Spasi penutup dialog tidak ikut mengetik
+  }
   if (e.code === 'KeyC' && !e.repeat && pc) { desktop.front === 'cam' ? desktop.close('cam') : desktop.open('cam'); buttons(); }
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') working = false; });

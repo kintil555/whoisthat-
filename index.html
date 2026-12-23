@@ -4,10 +4,10 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:15px system-ui,sans-serif;touch-action:none}
 canvas{display:block;image-rendering:pixelated}
 #lockhint{position:fixed;top:16px;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 4px #000;pointer-events:none}
-#sub{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);width:min(620px,90%);text-align:center;text-shadow:0 1px 4px #000}
+#sub{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);box-sizing:border-box;width:min(760px,96%);height:clamp(130px,26vh,200px);padding:28px clamp(30px,7%,56px);background:url(frame.png) center/100% 100% no-repeat;color:#eee;font:clamp(14px,2.4vw,19px)/1.5 Georgia,serif;cursor:pointer;user-select:none}
+#sub.done::after{content:"Spasi ▼";position:absolute;right:48px;bottom:18px;font-size:12px;opacity:.7}
 #outline{position:fixed;inset:0;width:100%;height:100%;display:none;fill:none;stroke:#fff;stroke-width:2;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
-#sub{pointer-events:none}
 body.pc #sub{top:8px;bottom:auto}
 #bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
 button{background:none;color:#eee;border:0;border-bottom:1px solid #fff5;padding:12px 18px;font:inherit;letter-spacing:.08em;text-shadow:0 1px 4px #000;cursor:pointer}
@@ -28,7 +28,7 @@ nav button:hover:enabled,nav button:focus-visible{background:linear-gradient(90d
 @keyframes flicker{0%,91%,95%,100%{opacity:1}92%{opacity:.25}93%{opacity:.9}94%{opacity:.4}}
 @media (prefers-reduced-motion:reduce){#title{animation:none}}
 </style>
-<div id="sub"></div>
+<div id="sub" role="log" hidden></div>
 <div id="cross" hidden></div>
 <svg id="outline"><polygon/></svg>
 <div id="lockhint" hidden>Klik untuk mengunci kursor (Esc untuk lepas)</div>
@@ -37,7 +37,7 @@ nav button:hover:enabled,nav button:focus-visible{background:linear-gradient(90d
 <canvas id="title" role="img" aria-label="LEMBUR"></canvas>
 <p class="tag">Malam Pertama</p>
 <nav><button id="start" disabled>Memuat…</button><button id="help" aria-expanded="false">Cara Main</button><button id="quality">Grafik: Tinggi</button></nav>
-<p id="how" hidden>Pandemi. Jason bekerja dari rumah, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan, E untuk duduk/berdiri, klik komputer untuk memakainya (E untuk keluar), Spasi untuk kerja, C untuk CCTV. Pakai headphone.</p>
+<p id="how" hidden>Pandemi. Jason bekerja dari rumah, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan, E untuk duduk/berdiri, klik komputer untuk memakainya (E untuk keluar), Spasi untuk lanjut dialog dan kerja, C untuk CCTV. Pakai headphone.</p>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js","three/src/":"https://cdn.jsdelivr.net/npm/three@0.186.0/src/","three-gpu-baker":"https://cdn.jsdelivr.net/npm/three-gpu-baker@1.0.1/dist/index.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
 <script type="module" src="game.js"></script>
