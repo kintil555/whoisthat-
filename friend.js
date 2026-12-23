@@ -2,27 +2,93 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const SCALE = 5.2, WALK_FRAMES = 16, X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+const SCALE = 5.2, WALK_FRAMES = 24;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const AX = V(1, 0, 0);
 
-// base: koordinat asli (tinggi ±1.75, menghadap +z, pusat di x=0)
-// step: fase langkah (radian), tanpa nilai = berdiri diam
+// semua angka = koordinat asli model (tinggi 1.8, menghadap +z, pusat di x=0)
+export const PIZZA_AT = V(0, 1.22, 0.34);   // titik pizza relatif Raka
+const UPPER = 0.28, FORE = 0.22;            // panjang lengan atas & bawah
+
+// target pergelangan, arah jari, arah telapak (ditulis untuk sisi +x, sisi lain dicerminkan)
+const HOLD = {
+  pizza: { wrist: [0.2, 1.175, 0.25], fingers: [-0.15, 0, 1], palm: [0, 1, 0] },    // menopang dari bawah
+  phone: { wrist: [0.1, 1.1, 0.2], fingers: [-0.3, 0.5, 1], palm: [-1, 0.5, 0] },   // memegang dari samping
+};
+
+// rotasi dari T-pose (lengan searah sumbu x, telapak ke bawah) ke arah baru
+function aim(side, dir, palm) {
+  const basis = (a, n) => {
+    const t = n.clone().addScaledVector(a, -n.dot(a)).normalize();
+    return new THREE.Matrix4().makeBasis(a, t, a.clone().cross(t));
+  };
+  return new THREE.Quaternion().setFromRotationMatrix(
+    basis(dir.clone().normalize(), palm).multiply(basis(V(side, 0, 0), V(0, -1, 0)).transpose()));
+}
+
+// IK dua tulang: bahu -> siku -> pergelangan tepat di target
+function rig(side, hold) {
+  const mir = ([x, y, z]) => V(side * x, y, z);
+  const S = V(side * 0.17, 1.44, -0.04), E0 = V(side * 0.45, 1.44, -0.04), W0 = V(side * 0.67, 1.44, -0.04);
+  const reach = mir(hold.wrist).sub(S);
+  const d = Math.min(reach.length(), UPPER + FORE - 0.001), n = reach.normalize();
+  const along = (UPPER * UPPER - FORE * FORE + d * d) / (2 * d);
+  const pole = V(side * 0.7, -1, -0.5);   // siku ke bawah-luar-belakang
+  pole.addScaledVector(n, -pole.dot(n)).normalize();
+  const E = S.clone().addScaledVector(n, along).addScaledVector(pole, Math.sqrt(Math.max(0, UPPER * UPPER - along * along)));
+  const W = S.clone().addScaledVector(n, d);
+  const inward = V(-side, 0, 0.3), palm = mir(hold.palm), fore = W.clone().sub(E);
+  return {
+    S, E, E0, W, W0,
+    upper: aim(side, E.clone().sub(S), inward),
+    elbow: aim(side, fore, inward),   // pergelangan memutar bertahap supaya kulit tidak terpelintir
+    fore: aim(side, fore, palm),
+    hand: aim(side, mir(hold.fingers), palm),
+  };
+}
+
+function poseArm(v, x, arm) {
+  const move = (q, from, to) => v.clone().sub(from).applyQuaternion(q).add(to);
+  const upper = move(arm.upper, arm.S, arm.S);
+  const q = arm.elbow.clone().slerp(arm.fore, smooth((x - 0.45) / 0.2));
+  upper.lerp(move(q, arm.E0, arm.E), smooth((x - 0.41) / 0.08));
+  upper.lerp(move(arm.hand, arm.W0, arm.W), smooth((x - 0.64) / 0.06));
+  v.lerp(upper, smooth((x - 0.16) / 0.1));   // bahu menyatu dengan badan
+}
+
+// kaki: pergelangan, lutut, lalu pinggul (dari ujung ke pangkal). sudut positif = ke belakang
+function poseLeg(v, hip, knee, ankle) {
+  const y = v.y;
+  const turn = (py, a) => { const p = V(v.x, py, 0); v.sub(p).applyAxisAngle(AX, a).add(p); };
+  turn(0.11, ankle * smooth((0.15 - y) / 0.07));
+  turn(0.5, knee * smooth((0.56 - y) / 0.12));
+  turn(0.94, hip * smooth((0.98 - y) / 0.2));
+}
+
+// siklus jalan satu kaki. p=0 tumit menapak di depan, 0..PI menapak, PI..2PI berayun
+function gait(p) {
+  const s = Math.sin(p), c = Math.cos(p);
+  const hip = -0.46 * c;
+  const knee = 1.05 * Math.max(0, -s) ** 1.3 + 0.2 * Math.max(0, Math.sin(2 * p)) * (s > 0 ? 1 : 0);
+  const roll = -0.2 * Math.max(0, c) ** 6 + 0.35 * Math.max(0, -c) ** 4;   // tumit dulu, lalu jinjit
+  return [hip, knee, roll - (hip + knee)];
+}
+
+// hold: benda yang dipegang; step: fase langkah (radian), tanpa nilai = berdiri diam
 function pose(base, sit, step) {
   const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
-  const turn = (pivot, axis, a) => v.sub(pivot).applyAxisAngle(axis, a).add(pivot);
+  const arms = [-1, 1].map(side => rig(side, sit ? HOLD.phone : HOLD.pizza));
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const side = Math.sign(v.x), x = Math.abs(v.x);
-    if (x > 0.2 && v.y > 1.1) {
-      // lengan: turun dari bahu, lalu lengan bawah maju ke depan
-      const down = -side * 1.35, shoulder = new THREE.Vector3(side * 0.2, 1.42, 0);
-      turn(shoulder, Z, down);
-      if (x > 0.48) turn(new THREE.Vector3(side * 0.28, 0, 0).setY(1.15), X, -1.35);
-    } else if (sit && v.y < 0.92) turn(new THREE.Vector3(v.x, 0.92, 0), X, -Math.PI / 2);   // kaki selonjor
-    else if (step !== undefined && v.y < 0.92) {
-      // lutut menekuk saat kaki berayun ke depan, lalu seluruh kaki berayun dari pinggul
-      const bend = Math.max(0, -side * Math.cos(step)) * 0.9, y = v.y;
-      if (y < 0.5) turn(new THREE.Vector3(v.x, 0.5, 0), X, bend * Math.min(1, (0.5 - y) / 0.1));
-      turn(new THREE.Vector3(v.x, 0.92, 0), X, side * Math.sin(step) * 0.5 * Math.min(1, (0.92 - y) / 0.15));
+    const side = v.x < 0 ? -1 : 1, x = Math.abs(v.x);
+    if (x > 0.16 && v.y > 1.27) poseArm(v, x, arms[side > 0 ? 1 : 0]);
+    else if (v.y < 0.98) {
+      if (sit) {   // kaki selonjor
+        const hip = V(v.x, 0.92, 0);
+        if (v.y < 0.92) v.sub(hip).applyAxisAngle(AX, -Math.PI / 2).add(hip);
+      }
+      else if (step !== undefined) poseLeg(v, ...gait(step + (side > 0 ? 0 : Math.PI)));
     }
     p.setXYZ(i, v.x, v.y, v.z);
   }
@@ -43,7 +109,7 @@ export async function createFriend() {
   const c = all.getCenter(new THREE.Vector3());
   parts.forEach(([g]) => g.translate(-c.x, -all.min.y, -c.z));
 
-  const friend = new THREE.Group(), meshes = parts.map(([g, m]) => new THREE.Mesh(pose(g, false), m));
+  const friend = new THREE.Group(), meshes = parts.map(([g, m]) => new THREE.Mesh(g, m));
   friend.add(...meshes);
   friend.scale.setScalar(SCALE);
 
@@ -56,20 +122,35 @@ export async function createFriend() {
   pizza.add(pie.scene);
 
   const phone = box(0.09, 0.15, 0.015, new THREE.MeshBasicMaterial({ color: 0x8fb7ff }));
-  phone.position.set(0, 1.17, 0.3);
+  phone.position.set(0, 1.15, 0.27);
   phone.rotation.x = -0.5;
   phone.visible = false;
   friend.add(phone);
 
   // frame jalan dipanggang sekali: ganti geometri saja, patah-patah ala PS1
-  const stand = meshes.map(m => m.geometry);
-  const frames = Array.from({ length: WALK_FRAMES }, (_, f) =>
-    parts.map(([g]) => pose(g, false, f / WALK_FRAMES * Math.PI * 2)));
-  const use = set => meshes.forEach((m, i) => { m.geometry = set[i]; });
-  let sitting;
+  const stand = parts.map(([g]) => pose(g, false));
+  meshes.forEach((m, i) => { m.geometry = stand[i]; });
+  const frames = Array.from({ length: WALK_FRAMES }, (_, f) => {
+    const set = parts.map(([g]) => pose(g, false, f / WALK_FRAMES * Math.PI * 2));
+    // telapak terendah selalu menyentuh lantai: naik-turun badan muncul dengan sendirinya
+    const floor = Math.min(...set.map(g => { g.computeBoundingBox(); return g.boundingBox.min.y; }));
+    set.forEach(g => g.translate(0, -floor, 0));
+    return { set, bob: -floor };
+  });
+  let bob = 0, sitting;
+  const use = (set, y = 0) => { bob = y; meshes.forEach((m, i) => { m.geometry = set[i]; }); };
   friend.stand = () => { use(stand); phone.visible = false; };
-  friend.walk = phase => use(frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES]);
+  friend.walk = phase => {
+    const f = frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES];
+    use(f.set, f.bob);
+  };
   friend.sit = () => { use(sitting ??= parts.map(([g]) => pose(g, true))); phone.visible = true; };
+  // pizza ikut posisi, arah, kemiringan, dan ayunan badan Raka
+  friend.carry = () => {
+    friend.updateMatrixWorld();
+    friend.localToWorld(pizza.position.copy(PIZZA_AT).setY(PIZZA_AT.y + bob));
+    pizza.quaternion.copy(friend.quaternion);
+  };
   friend.visible = pizza.visible = false;
   return { friend, pizza };
 }
