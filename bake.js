@@ -15,8 +15,8 @@ function lamps(scene) {
   };
   add(0xffb060, 260, 6, 8.6, -38.8);   // lampu meja
   add(0x9fb8ff, 45, 12.25, 5.2, -31.6); // monitor
-  add(0xffd9b0, 220, 21, 19, -40);      // lampu plafon redup
-  add(0x8899bb, 450, 24, 17, -15);      // ruang luar
+  add(0xffd9b0, 140, 21, 19, -40);      // lampu plafon redup
+  add(0x7a90c8, 420, 24, 17, -15);      // ruang luar
 }
 
 export async function bakeGI(renderer, scene, house, onProgress) {

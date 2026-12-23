@@ -3,26 +3,26 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 import { bakeGI, probe } from './bake.js';
+import { createFX, createAtmosphere } from './fx.js';
+import { initMenu } from './menu.js';
 
 const $ = id => document.getElementById(id);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020204);
-scene.add(new THREE.HemisphereLight(0x8090b0, 0x302018, 0.35));
+scene.add(new THREE.HemisphereLight(0x5a6c99, 0x140e0a, 0.22));
 function light(color, power, pos, range) {
   const l = new THREE.PointLight(color, power, range, 1);
   l.position.copy(pos);
   scene.add(l);
   return l;
 }
-light(0xffb060, 14, V(6, 7, -38.8), 40);      // lampu meja
+const deskLight = light(0xffb060, 14, V(6, 7, -38.8), 40);      // lampu meja
 light(0x9fb8ff, 6, V(12, 5, -30), 14);        // pendar monitor
 light(0x8899bb, 14, V(24, 17, -15), 45);      // ruang luar (terlihat CCTV)
 
@@ -102,6 +102,7 @@ const screenMat = new THREE.ShaderMaterial({
     }
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
+    gl_FragColor.rgb*=.8;   // layar ikut tone mapping di akhir: jaga teks tetap terbaca
   }`,
   toneMapped: false
 });
@@ -164,6 +165,7 @@ function setState(s) {
   if (s === 'knock2') { knock(5, 1); say('Ketukan lagi. Lebih keras.'); }
   if (s === 'end') {
     setTimeout(() => {
+      $('ov').className = 'center';
       $('ov').innerHTML = '<h1>BERSAMBUNG…</h1><button onclick="location.reload()">Ulangi</button>';
       $('ov').hidden = false;
     }, 600);
@@ -263,8 +265,11 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 1 ? 85 : 65;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  fx.resize();
 });
+const fx = createFX(renderer, scene, camera);
+const air = createAtmosphere(scene);
+initMenu(high => { fx.setQuality(high); air.group.visible = high; });
 dispatchEvent(new Event('resize'));
 
 // Muat rumah
@@ -288,10 +293,12 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     const probed = await bakeGI(renderer, scene, gltf.scene,
       f => { $('start').textContent = `Baking cahaya ${Math.round(f * 100)}%`; });
     realtime.forEach(l => { l.visible = false; });
-    renderer.toneMappingExposure = 0.75;   // suasana horor
+    air.group.visible = false;   // efek tidak ikut terekam probe
+    renderer.toneMappingExposure = 0.45;   // suasana horor
     screen.visible = false;
     const inside = probe(renderer, scene, 18, 10, -36), outside = probe(renderer, scene, 27, 10, -17);
     screen.visible = true;
+    air.group.visible = true;
     const useProbe = (mesh, map) => {
       mesh.material = mesh.material.clone();
       mesh.material.envMap = map;
@@ -302,14 +309,36 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   } catch (error) {
     console.warn('Bake gagal, memakai lampu real-time:', error);
     note = ' (tanpa bake)';
+    // Tanpa bake: satu bayangan statis dari lampu meja, dirender sekali saja
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    deskLight.castShadow = true;
+    deskLight.shadow.mapSize.set(512, 512);
+    deskLight.shadow.bias = -0.004;
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const lamp = new THREE.Box3().setFromObject(o).distanceToPoint(deskLight.position) < 1.5;
+      o.castShadow = !lamp;
+      o.receiveShadow = true;
+    });
+    renderer.shadowMap.needsUpdate = true;
   }
+  air.group.visible = fx.high;
   window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
   const clock = new THREE.Clock();
+  const exposure = renderer.toneMappingExposure;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1);
-    update(dt, clock.elapsedTime);
+    const t = clock.elapsedTime;
+    update(dt, t);
+    air.update(t);
+    // Lampu berkedip saat ada ketukan; di menu kamera bergoyang pelan
+    const tense = state === 'knock2' || state === 'reveal';
+    const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
+    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1);
+    if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
     drawUI();
     if (watching) {
       screen.visible = false;
@@ -318,7 +347,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
       renderer.setRenderTarget(null);
       screen.visible = true;
     }
-    renderer.render(scene, camera);
+    fx.render(t, state === 'reveal' ? 1 : tense ? 0.4 : 0);
   });
 }, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
 () => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });
