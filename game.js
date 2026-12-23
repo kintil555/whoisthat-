@@ -401,7 +401,7 @@ addEventListener('pointermove', e => {
   }
   if (locked()) { look(e.movementX, e.movementY); return; }
   if (!drag || e.pointerId !== dragId) return;
-  look(drag[0] - e.clientX, drag[1] - e.clientY);   // sentuh: gambar mengikuti jari
+  look(e.clientX - drag[0], e.clientY - drag[1]);   // sentuh: geser kiri = lihat kiri, seperti mouse
   drag = [e.clientX, e.clientY];
 });
 $('sub').addEventListener('pointerdown', advance);
