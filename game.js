@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+import { bakeGI, probe } from './bake.js';
+
 const $ = id => document.getElementById(id);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -266,7 +268,7 @@ addEventListener('resize', () => {
 dispatchEvent(new Event('resize'));
 
 // Muat rumah
-new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', gltf => {
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf => {
   scene.add(gltf.scene);
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
@@ -279,8 +281,30 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', gltf => {
   screen.rotation.y = Math.PI;
   scene.add(screen);
   SCREEN_VIEW.set(center.x, center.y, box.min.z - size.y * 1.05);
-  window.game = { pos, camera, screen, scene, get state() { return state; }, size, center };
-  $('start').textContent = 'Mulai';
+  const realtime = scene.children.filter(o => o.isLight);
+  let note = '';
+  try {
+    $('start').textContent = 'Baking cahaya…';
+    const probed = await bakeGI(renderer, scene, gltf.scene,
+      f => { $('start').textContent = `Baking cahaya ${Math.round(f * 100)}%`; });
+    realtime.forEach(l => { l.visible = false; });
+    renderer.toneMappingExposure = 0.75;   // suasana horor
+    screen.visible = false;
+    const inside = probe(renderer, scene, 18, 10, -36), outside = probe(renderer, scene, 27, 10, -17);
+    screen.visible = true;
+    const useProbe = (mesh, map) => {
+      mesh.material = mesh.material.clone();
+      mesh.material.envMap = map;
+    };
+    const center3 = V();
+    probed.forEach(o => useProbe(o, new THREE.Box3().setFromObject(o).getCenter(center3).z < -26 ? inside : outside));
+    bot.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) useProbe(o, outside); });
+  } catch (error) {
+    console.warn('Bake gagal, memakai lampu real-time:', error);
+    note = ' (tanpa bake)';
+  }
+  window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
+  $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
