@@ -1,0 +1,17 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lembur — Malam Pertama</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:15px system-ui,sans-serif;touch-action:none}
+canvas{display:block}
+#sub{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);width:min(620px,90%);text-align:center;text-shadow:0 1px 4px #000}
+#bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
+button{background:#111c;color:#eee;border:1px solid #666;border-radius:6px;padding:12px 18px;font:inherit;cursor:pointer}
+button[hidden]{display:none}
+#ov{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:16px;padding:24px}
+#ov[hidden]{display:none}
+h1{margin:0;letter-spacing:.3em;font-weight:300}
+</style>
+<div id="sub"></div>
+<div id="bar"><button id="work" hidden>Kerja (tahan Spasi)</button><button id="cam" hidden>CCTV (C)</button></div>
+<div id="ov"><h1>LEMBUR</h1><p>Pandemi. Jason bekerja dari rumah, sendirian.<br>Geser untuk melihat sekitar. Pakai headphone.</p><button id="start" disabled>Memuat…</button></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module" src="game.js"></script>

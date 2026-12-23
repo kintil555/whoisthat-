@@ -1,0 +1,256 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const $ = id => document.getElementById(id);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020204);
+scene.add(new THREE.HemisphereLight(0x8090b0, 0x302018, 0.35));
+function light(color, power, pos, range) {
+  const l = new THREE.PointLight(color, power, range, 1);
+  l.position.copy(pos);
+  scene.add(l);
+  return l;
+}
+light(0xffb060, 14, V(6, 7, -38.8), 40);      // lampu meja
+light(0x9fb8ff, 6, V(12, 5, -30), 14);        // pendar monitor
+light(0x8899bb, 14, V(24, 17, -15), 45);      // ruang luar (terlihat CCTV)
+
+// Kamera pemain (duduk di kursi)
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 300);
+const SEAT = V(12.3, 7.4, -34.8);
+const SCREEN_VIEW = V(12.25, 5, -31.6);
+let yaw = Math.PI, pitch = -0.28, zoom = 0;
+
+// Kamera CCTV di posisi model Hikvision, mengarah ke pintu kamar
+const cctv = new THREE.PerspectiveCamera(70, 16 / 10, 1.5, 200);
+cctv.position.set(35, 19.5, -10.8);
+cctv.lookAt(24, 3, -25);
+cctv.updateMatrixWorld();
+const feed = new THREE.WebGLRenderTarget(960, 600, { samples: 2 });
+
+// Layar iMac: aplikasi kerja (canvas) atau feed CCTV
+const ui = document.createElement('canvas');
+ui.width = 960; ui.height = 600;
+const g = ui.getContext('2d');
+const uiTex = new THREE.CanvasTexture(ui);
+uiTex.colorSpace = THREE.SRGBColorSpace;
+const screenMat = new THREE.ShaderMaterial({
+  uniforms: { map: { value: uiTex }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
+  vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `uniform sampler2D map;uniform float t,noise,cam;varying vec2 v;
+  float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+  void main(){
+    vec2 p=v; p.x+=noise*(h(vec2(floor(v.y*40.),t))-.5)*.15;
+    vec3 c=texture2D(map,p).rgb;
+    if(cam>.5){
+      float l=dot(c,vec3(.3,.6,.1))*1.8;
+      c=vec3(l*.8,l,l*.85)*(.9+.1*sin(v.y*600.))+(h(v+fract(t))-.5)*.05;
+      c=mix(c,vec3(h(v*3.+fract(t))),noise);
+      if(length((v-vec2(.04,.94))*vec2(1.6,1.))<.018&&mod(t,1.)<.6) c=vec3(1.,0.,0.);
+    }
+    gl_FragColor=vec4(c,1.);
+    #include <colorspace_fragment>
+  }`,
+  toneMapped: false
+});
+
+// Animatronik (dirakit dari primitif)
+function animatronic() {
+  const a = new THREE.Group();
+  const fur = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.8, metalness: 0.2 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x111111 });
+  const eye = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const add = (geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    a.add(m);
+  };
+  for (const s of [-1, 1]) {
+    add(new THREE.CapsuleGeometry(0.55, 2.6), fur, s * 0.8, 1.9, 0);
+    add(new THREE.CapsuleGeometry(0.42, 2.8), fur, s * 2, 5.4, 0);
+    add(new THREE.SphereGeometry(0.6), fur, s * 1.15, 10.4, 0);
+    add(new THREE.SphereGeometry(0.32), dark, s * 0.55, 9.3, 1.25);
+    add(new THREE.SphereGeometry(0.11), eye, s * 0.55, 9.3, 1.57);
+  }
+  add(new THREE.CapsuleGeometry(1.45, 2), fur, 0, 5.4, 0);
+  add(new THREE.SphereGeometry(1.5), fur, 0, 9, 0);
+  add(new THREE.SphereGeometry(0.75), fur, 0, 8.5, 1.15);
+  add(new THREE.BoxGeometry(1.2, 0.18, 0.3), dark, 0, 8.25, 1.85);
+  return a;
+}
+const bot = animatronic();
+// Berdiri di tepi frame CCTV, dekat titik buta
+bot.position.set(31.5, 0, -22);
+bot.lookAt(cctv.position.x, 0, cctv.position.z);
+bot.visible = false;
+scene.add(bot);
+
+// Audio sintetis
+let ac;
+function tone(freq, dur, vol, when = 0, type = 'sine') {
+  const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime + when;
+  o.type = type;
+  o.frequency.setValueAtTime(freq, s);
+  o.frequency.exponentialRampToValueAtTime(freq * 0.5, s + dur);
+  a.gain.setValueAtTime(vol, s);
+  a.gain.exponentialRampToValueAtTime(0.001, s + dur);
+  o.connect(a).connect(ac.destination);
+  o.start(s);
+  o.stop(s + dur);
+}
+const knock = (n, vol) => { for (let i = 0; i < n; i++) { tone(130, 0.18, vol, i * 0.42); tone(70, 0.25, vol, i * 0.42, 'triangle'); } };
+
+// Cerita
+let state = 'intro', progress = 0, working = false, watching = false, watched = 0, keyT = 0;
+const say = text => { $('sub').textContent = text; };
+
+function setState(s) {
+  state = s;
+  if (s === 'work1') say('Laporan ini harus selesai malam ini. (Tahan tombol Kerja)');
+  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok. …Dari luar kamar? Cek CCTV di Mac.'); }
+  if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah." Lanjut kerja.');
+  if (s === 'knock2') { knock(5, 1); say('Ketukan lagi. Lebih keras.'); }
+  if (s === 'end') {
+    setTimeout(() => {
+      $('ov').innerHTML = '<h1>BERSAMBUNG…</h1><button onclick="location.reload()">Ulangi</button>';
+      $('ov').hidden = false;
+    }, 600);
+  }
+  buttons();
+}
+function buttons() {
+  $('work').hidden = watching || !(state === 'work1' || state === 'work2');
+  $('cam').hidden = !(watching || state === 'knock1' || state === 'knock2');
+  $('cam').textContent = watching ? 'Tutup CCTV (C)' : 'CCTV (C)';
+}
+function toggleCam() {
+  if ($('cam').hidden || state === 'reveal') return;
+  watching = !watching;
+  watched = 0;
+  if (watching) { say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); }
+  else if (state === 'knock1') setState('work2');
+  buttons();
+}
+
+function drawUI() {
+  g.fillStyle = '#e9ebef'; g.fillRect(0, 0, 960, 600);
+  g.fillStyle = '#2b2f3a'; g.fillRect(0, 0, 960, 56);
+  g.fillStyle = '#fff'; g.font = '24px sans-serif'; g.fillText('Laporan_Q4.docx — 23:47', 24, 37);
+  g.fillStyle = '#555';
+  for (let i = 0; i < Math.floor(progress / 4); i++) g.fillRect(60, 90 + (i % 17) * 24, 420 + (i * 137) % 400, 9);
+  g.fillStyle = '#ccc'; g.fillRect(60, 530, 840, 22);
+  g.fillStyle = '#2f7cf6'; g.fillRect(60, 530, 8.4 * progress, 22);
+  g.fillStyle = '#222'; g.fillText(`${Math.floor(progress)}%`, 60, 580);
+  uiTex.needsUpdate = true;
+}
+
+function update(dt, t) {
+  if (working && !$('work').hidden) {
+    progress = Math.min(100, progress + dt * 6);
+    if ((keyT -= dt) < 0) { tone(1500 + Math.random() * 700, 0.025, 0.03, 0, 'square'); keyT = 0.09 + Math.random() * 0.12; }
+    if (state === 'work1' && progress >= 40) { working = false; setState('knock1'); }
+    else if (state === 'work2' && progress >= 75) { working = false; setState('knock2'); }
+  }
+  if (watching) {
+    watched += dt;
+    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Kosong. Tidak ada apa-apa. Tutup CCTV.');
+    if (state === 'knock2' && watched > 5) {
+      state = 'reveal'; watched = 0; bot.visible = true;
+      tone(55, 3, 0.8, 0, 'sawtooth');
+      say('…Itu apa?');
+      buttons(); $('cam').hidden = true;
+    }
+    if (state === 'reveal') {
+      if (watched > 3) say('Dia tidak bergerak. Dia hanya… menatap kamera.');
+      if (watched > 7) setState('end');
+    }
+  }
+  const glitch = state === 'reveal' ? Math.max(0, 1 - watched * 1.6) : 0;
+  screenMat.uniforms.noise.value = glitch;
+  screenMat.uniforms.cam.value = watching ? 1 : 0;
+  screenMat.uniforms.map.value = watching ? feed.texture : uiTex;
+  screenMat.uniforms.t.value = t;
+
+  zoom += ((watching ? 1 : 0) - zoom) * Math.min(1, dt * 4);
+  camera.position.lerpVectors(SEAT, SCREEN_VIEW, zoom);
+  const y = THREE.MathUtils.lerp(yaw, Math.PI, zoom);
+  const p = THREE.MathUtils.lerp(pitch, -0.02, zoom);
+  camera.rotation.set(p, y, 0, 'YXZ');
+}
+
+// Input
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; });
+addEventListener('pointerup', () => { drag = null; working = false; });
+addEventListener('pointercancel', () => { drag = null; working = false; });
+addEventListener('pointermove', e => {
+  if (!drag || watching) return;
+  yaw += (e.clientX - drag[0]) * 0.004;
+  pitch = THREE.MathUtils.clamp(pitch + (e.clientY - drag[1]) * 0.004, -0.8, 0.5);
+  drag = [e.clientX, e.clientY];
+});
+$('work').addEventListener('pointerdown', () => { working = true; });
+$('cam').addEventListener('click', e => { e.currentTarget.blur(); toggleCam(); });
+addEventListener('keydown', e => {
+  if (e.code === 'Space' && state !== 'intro') { e.preventDefault(); working = true; }
+  if (e.code === 'KeyC' && !e.repeat) toggleCam();
+});
+addEventListener('keyup', e => { if (e.code === 'Space') working = false; });
+addEventListener('blur', () => { working = false; });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 85 : 65;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+dispatchEvent(new Event('resize'));
+
+// Muat rumah
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', gltf => {
+  scene.add(gltf.scene);
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  gltf.scene.traverse(o => {
+    if (o.isMesh && o.material.name === 'display') { box.expandByObject(o); o.visible = false; }
+  });
+  const size = box.getSize(V()), center = box.getCenter(V());
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(size.x, size.y), screenMat);
+  screen.position.set(center.x, center.y, box.min.z - 0.03);
+  screen.rotation.y = Math.PI;
+  scene.add(screen);
+  SCREEN_VIEW.set(center.x, center.y, box.min.z - size.y * 1.05);
+  window.game = { screen, scene, get state() { return state; }, size, center };
+  $('start').textContent = 'Mulai';
+  $('start').disabled = false;
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.1);
+    update(dt, clock.elapsedTime);
+    drawUI();
+    if (watching) {
+      screen.visible = false;
+      renderer.setRenderTarget(feed);
+      renderer.render(scene, cctv);
+      renderer.setRenderTarget(null);
+      screen.visible = true;
+    }
+    renderer.render(scene, camera);
+  });
+}, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
+() => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });
+
+$('start').addEventListener('click', e => {
+  e.currentTarget.blur();
+  ac = new AudioContext();
+  $('ov').hidden = true;
+  setState('work1');
+});
