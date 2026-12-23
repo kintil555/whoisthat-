@@ -1,15 +1,15 @@
 // Desktop ala Mac di layar komputer, digambar ke canvas 960x600.
 const W = 960, H = 600, BAR = 30, TITLE = 32;
-export const CAM_RECT = { x: 96, y: 60, w: 768, h: 480 };   // feed CCTV ditempel shader di sini
+export const CAM_RECT = { x: 144, y: 64, w: 672, h: 420 };   // feed CCTV ditempel shader di sini
 const APPS = [
   { id: 'doc', name: 'Laporan', icon: 'W', color: '#2f6fe0' },
   { id: 'cam', name: 'CCTV', icon: '●', color: '#2b2f3a' },
   { id: 'note', name: 'Catatan', icon: '✎', color: '#e0a82f' }
 ];
 const inside = (x, y, a, b, w, h) => x >= a && x <= a + w && y >= b && y <= b + h;
-const dockX = i => W / 2 - APPS.length * 36 + i * 72 + 8;
+const ICON = 52, GROW = 34, GAP = 14, REACH = 150;
 
-export function createDesktop(g, { progress, onCamOpen, onCamClose, locked }) {
+export function createDesktop(g, { progress, onCamOpen, onCamClose, locked, alert }) {
   const size = {
     doc: { x: 110, y: 60, w: 640, h: 440 },
     cam: { x: CAM_RECT.x, y: CAM_RECT.y - TITLE, w: CAM_RECT.w, h: CAM_RECT.h + TITLE },
@@ -18,6 +18,26 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked }) {
   const tasks = [['Selesaikan Laporan_Q4', false], ['Cek CCTV kalau ada suara', false], ['Tidur sebelum jam 2', false]];
   let order = ['doc'], drag = null, mx = -1, my = -1, holding = false;
   const front = () => order[order.length - 1];
+  const sizes = APPS.map(() => ICON);
+  let last = performance.now();
+
+  // Posisi ikon dihitung dari ukuran saat ini, jadi ikon tetangga ikut bergeser
+  function dockLayout() {
+    let x = W / 2 - (sizes.reduce((a, b) => a + b) + GAP * (sizes.length - 1)) / 2;
+    return sizes.map(s => { const r = { x, y: H - 12 - s, s }; x += s + GAP; return r; });
+  }
+  function animateDock() {
+    const now = performance.now(), k = 1 - Math.exp(-(now - last) / 60);
+    last = now;
+    const near = my > H - 100 && my <= H;
+    APPS.forEach((_, i) => {
+      // jarak dari posisi diam ikon, supaya ukuran tidak bergetar
+      const rest = W / 2 + (i - (APPS.length - 1) / 2) * (ICON + GAP);
+      const d = Math.abs(mx - rest);
+      const target = ICON + (near && d < REACH ? GROW * (1 + Math.cos(Math.PI * d / REACH)) / 2 : 0);
+      sizes[i] += (target - sizes[i]) * k;
+    });
+  }
 
   function close(id) {
     if (!order.includes(id) || (id === 'cam' && locked())) return;
@@ -32,7 +52,7 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked }) {
   }
 
   function down(x, y) {
-    const dock = APPS.findIndex((_, i) => inside(x, y, dockX(i), H - 66, 56, 56));
+    const dock = dockLayout().findIndex(r => inside(x, y, r.x, r.y, r.s, r.s));
     if (dock >= 0) return open(APPS[dock].id);
     for (let i = order.length - 1; i >= 0; i--) {
       const id = order[i], w = size[id];
@@ -55,6 +75,7 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked }) {
     drag.w.y = Math.max(BAR, Math.min(H - 100, y - drag.dy));
   }
   const up = () => { drag = null; holding = false; };
+  const leave = () => { mx = my = -1; };
 
   function box(x, y, w, h, r, fill) {
     g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill();
@@ -86,6 +107,23 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked }) {
     });
   }
 
+  function drawDock() {
+    animateDock();
+    const icons = dockLayout(), first = icons[0], end = icons[icons.length - 1];
+    box(first.x - 12, H - 76, end.x + end.s - first.x + 24, 72, 18, '#fff5');
+    APPS.forEach((a, i) => {
+      const { x, y, s } = icons[i], call = a.id === 'cam' && alert() && !order.includes('cam');
+      const top = y - (call ? Math.abs(Math.sin(performance.now() / 220)) * 20 : 0);
+      box(x, top, s, s, s / 4, a.color);
+      g.textAlign = 'center';
+      text(a.icon, x + s / 2, top + s * .7, s * .56, a.id === 'cam' ? '#f44' : '#fff', 'bold');
+      if (call) { box(x + s - 14, top - 6, 20, 20, 10, '#ff3b30'); text('!', x + s - 4, top + 10, 17, '#fff', 'bold'); }
+      if (inside(mx, my, x, y, s, s)) text(a.name, x + s / 2, y - 14, 18, '#fff', 'bold');
+      g.textAlign = 'left';
+      if (order.includes(a.id)) box(x + s / 2 - 3, H - 9, 6, 4, 2, '#fff');
+    });
+  }
+
   function draw() {
     const bg = g.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, '#1d2b64'); bg.addColorStop(1, '#8a4f7d');
@@ -93,16 +131,9 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked }) {
     g.fillStyle = '#eceef2'; g.fillRect(0, 0, W, BAR);
     text('●  ' + (APPS.find(a => a.id === front())?.name ?? 'Finder'), 14, 22, 18, '#111', 'bold');
     text('Rab 23:47', W - 108, 22, 18, '#111');
-    box(W / 2 - APPS.length * 36 - 4, H - 76, APPS.length * 72 + 8, 72, 18, '#fff4');
-    APPS.forEach((a, i) => {
-      const x = dockX(i), hover = inside(mx, my, x, H - 66, 56, 56), lift = hover ? 8 : 0;
-      box(x, H - 66 - lift, 56, 56, 14, a.color);
-      text(a.icon, x + 15, H - 27 - lift, 32, a.id === 'cam' ? '#f44' : '#fff', 'bold');
-      if (order.includes(a.id)) box(x + 25, H - 9, 6, 4, 2, '#fff');
-      if (hover) text(a.name, x + 2, H - 84, 18, '#fff', 'bold');
-    });
     order.forEach(drawWindow);
+    drawDock();   // dock selalu di atas jendela
   }
 
-  return { draw, down, move, up, open, close, get front() { return front(); }, get holding() { return holding && front() === 'doc'; } };
+  return { draw, down, move, up, leave, open, close, get front() { return front(); }, get holding() { return holding && front() === 'doc'; } };
 }

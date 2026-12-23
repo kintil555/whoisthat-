@@ -5,6 +5,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:1
 canvas{display:block;image-rendering:pixelated}
 #lockhint{position:fixed;top:16px;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 4px #000;pointer-events:none}
 #sub{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);width:min(620px,90%);text-align:center;text-shadow:0 1px 4px #000}
+#outline{position:fixed;inset:0;width:100%;height:100%;display:none;fill:none;stroke:#fff;stroke-width:2;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
 #sub{pointer-events:none}
 body.pc #sub{top:8px;bottom:auto}
@@ -29,8 +30,9 @@ nav button:hover:enabled,nav button:focus-visible{background:linear-gradient(90d
 </style>
 <div id="sub"></div>
 <div id="cross" hidden></div>
+<svg id="outline"><polygon/></svg>
 <div id="lockhint" hidden>Klik untuk mengunci kursor (Esc untuk lepas)</div>
-<div id="bar"><button id="walk" hidden>Maju (WASD)</button><button id="sit" hidden>Berdiri (E)</button><button id="work" hidden>Kerja (tahan Spasi)</button><button id="leave" hidden>Keluar komputer (E)</button></div>
+<div id="bar"><button id="walk" hidden>Maju (WASD)</button><button id="sit" hidden>Berdiri (E)</button><button id="work" hidden>Kerja (tahan Spasi)</button><button id="cam" hidden>Lihat CCTV (C)</button><button id="leave" hidden>Keluar komputer (E)</button></div>
 <div id="ov">
 <canvas id="title" role="img" aria-label="LEMBUR"></canvas>
 <p class="tag">Malam Pertama</p>
