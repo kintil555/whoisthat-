@@ -189,9 +189,9 @@ function typeDialog(dt) {
 
 function setState(s) {
   state = s;
-  if (s === 'work1') say('Laporan ini harus selesai malam ini.', '(Duduk, lalu klik komputer.)');
-  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', '…Dari luar kamar?', 'Cek CCTV di komputer.'); }
-  if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah."', 'Lanjut kerja.');
+  if (s === 'work1') say('Laporan_Q4 belum kelar juga.', 'Harus selesai sebelum pagi.');
+  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', '…Dari luar kamar?', 'Padahal aku sendirian di rumah.'); }
+  if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah."', 'Laporannya masih nunggu.');
   if (s === 'knock2') { knock(5, 1); say('Ketukan lagi.', 'Lebih keras.'); }
   if (s === 'end') {
     say();
@@ -213,13 +213,12 @@ function buttons() {
   $('sit').hidden = over || state === 'reveal' || pc || !(seated || nearChair());
   $('sit').textContent = seated ? 'Berdiri (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
-  const knocking = state === 'knock1' || state === 'knock2';
-  $('cam').hidden = !pc || !knocking || watching;
-  $('leave').hidden = !pc || over || state === 'reveal' || (knocking && !watching);
+  $('cam').hidden = !pc || watching || state === 'reveal' || over;
+  $('leave').hidden = !pc || over || state === 'reveal';
   $('cross').hidden = pc || over;
   document.body.classList.toggle('pc', pc);
 }
-const canWork = () => !talking() && pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2');
+const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2');
 
 // Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
 const desktop = createDesktop(g, {
@@ -227,7 +226,7 @@ const desktop = createDesktop(g, {
   locked: () => state === 'reveal' || state === 'end',
   alert: () => state === 'knock1' || state === 'knock2',
   onCamOpen() { watching = true; watched = 0; say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); buttons(); },
-  onCamClose() { watching = false; if (state === 'knock1') setState('work2'); buttons(); }
+  onCamClose() { watching = false; if (state === 'knock1' && watched >= 4) setState('work2'); buttons(); }   // tujuan: benar-benar memeriksa
 });
 function enterPC() {
   if (pc || !seated || state === 'intro' || state === 'end') return;
@@ -281,6 +280,11 @@ function fitScreen() {
 
 function update(dt, t) {
   typeDialog(dt);
+  // Kerja terkunci sampai sumber ketukan diperiksa
+  if ((working || desktop.holding) && pc && desktop.front === 'doc' && (state === 'knock1' || state === 'knock2')) {
+    working = false; desktop.up();
+    say('Nggak bisa fokus…', 'Suara tadi masih kepikiran.');
+  }
   if ((working || desktop.holding) && canWork()) {
     progress = Math.min(100, progress + dt * 6);
     if ((keyT -= dt) < 0) { tone(1500 + Math.random() * 700, 0.025, 0.03, 0, 'square'); keyT = 0.09 + Math.random() * 0.12; }
