@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 const q = new URLSearchParams(location.search);   // mis. ?size=1024&samples=128
-const SIZE = +q.get('size') || 512, SAMPLES = +q.get('samples') || 48, BOUNCES = 2;
+const SIZE = +q.get('size') || 512, SAMPLES = +q.get('samples') || 128, BOUNCES = 2;
 const MAX_TRIS = 1000;                       // di atas ini dipakai probe, bukan lightmap
 const OCCLUDERS = /sofa|Cube\.002|Plane\.001|dining table/i;
 

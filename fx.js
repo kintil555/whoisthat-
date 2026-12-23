@@ -1,4 +1,4 @@
-// Efek ringan: bloom, grain/vignette, cahaya volumetrik palsu (kerucut aditif) dan debu.
+// Efek ringan: volumetrik analitik, bloom, grain/vignette, dan debu.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -23,25 +23,71 @@ const Grade = {
   }`
 };
 
-// Satu piksel NaN/Inf (material glossy) akan disebar bloom hingga layar hitam total: buang dulu.
-const Sanitize = {
-  uniforms: { tDiffuse: { value: null } },
+// Volumetrik analitik (in-scattering lampu titik, cara Miles Macklin): integral sepanjang
+// sinar pandang, dipotong di kedalaman scene sehingga menyatu lembut dengan dinding dan perabot.
+const LIGHTS = [ // posisi, warna, kekuatan, radius
+  [[20.8, 17, -40.1], 0xffd9b0, 0.050, 11],  // lampu plafon
+  [[5.8, 6.9, -38.8], 0xffa050, 0.060, 6],   // lampu meja
+  [[12.25, 5.2, -32.4], 0x8fa8ff, 0.016, 4], // monitor
+  [[24, 16, -16], 0x8fa8d8, 0.045, 12]       // luar
+];
+const Volume = {
+  defines: { COUNT: LIGHTS.length },
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null },
+    invProjection: { value: new THREE.Matrix4() }, world: { value: new THREE.Matrix4() },
+    lightPos: { value: LIGHTS.map(l => new THREE.Vector3(...l[0])) },
+    lightColor: { value: LIGHTS.map(l => new THREE.Color(l[1]).multiplyScalar(l[2])) },
+    radius: { value: LIGHTS.map(l => l[3]) }
+  },
   vertexShader: Grade.vertexShader,
-  fragmentShader: `uniform sampler2D tDiffuse;varying vec2 v;
+  fragmentShader: `uniform sampler2D tDiffuse,tDepth;uniform mat4 invProjection,world;
+  uniform vec3 lightPos[COUNT],lightColor[COUNT];uniform float radius[COUNT];varying vec2 v;
   void main(){
     vec3 c=texture2D(tDiffuse,v).rgb;
-    gl_FragColor=vec4(any(isnan(c))||any(isinf(c))?vec3(0.):clamp(c,0.,30.),1.);
+    // Piksel NaN/Inf akan disebar bloom hingga layar hitam total: buang dulu.
+    c=any(isnan(c))||any(isinf(c))?vec3(0.):clamp(c,0.,30.);
+    vec4 p=invProjection*vec4(vec3(v,texture2D(tDepth,v).r)*2.-1.,1.);
+    p.xyz/=p.w;
+    float dist=length(p.xyz);
+    vec3 ro=world[3].xyz, rd=normalize(mat3(world)*p.xyz);
+    for(int i=0;i<COUNT;i++){
+      vec3 q=ro-lightPos[i];
+      float b=dot(q,rd), h2=dot(q,q)-b*b, r2=radius[i]*radius[i];
+      if(h2>=r2) continue;
+      float half_=sqrt(r2-h2), t0=max(-b-half_,0.), t1=min(-b+half_,dist);
+      if(t1<=t0) continue;
+      float h=sqrt(h2+.8);
+      // 1/d^2 dikurangi 1/r^2 agar pendar habis mulus di tepi radius
+      float s=(atan((t1+b)/h)-atan((t0+b)/h))/h-(t1-t0)/(r2+.8);
+      c+=lightColor[i]*max(s,0.);
+    }
+    gl_FragColor=vec4(c,1.);
   }`
 };
 
+class VolumePass extends ShaderPass {
+  constructor(camera) {
+    super(Volume);
+    this.camera = camera;
+    this.material.depthTest = this.material.depthWrite = false;
+  }
+  render(renderer, writeBuffer, readBuffer, ...rest) {
+    this.uniforms.tDepth.value = readBuffer.depthTexture;
+    this.uniforms.invProjection.value.copy(this.camera.projectionMatrixInverse);
+    this.uniforms.world.value.copy(this.camera.matrixWorld);
+    super.render(renderer, writeBuffer, readBuffer, ...rest);
+  }
+}
+
 export function createFX(renderer, scene, camera) {
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 });
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1) });
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.4, 0.9);
   const grade = new ShaderPass(Grade);
   composer.addPass(new RenderPass(scene, camera));
-  const sanitize = new ShaderPass(Sanitize);
-  composer.addPass(sanitize);
+  const volume = new VolumePass(camera);
+  composer.addPass(volume);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   composer.addPass(grade);
@@ -56,7 +102,7 @@ export function createFX(renderer, scene, camera) {
   return {
     resize,
     get high() { return high; },
-    setQuality(value) { high = value; bloom.enabled = sanitize.enabled = value; resize(); },
+    setQuality(value) { high = value; bloom.enabled = volume.enabled = value; resize(); },
     render(t, fear) {
       grade.uniforms.t.value = t;
       grade.uniforms.fear.value = fear;
@@ -65,47 +111,22 @@ export function createFX(renderer, scene, camera) {
   };
 }
 
-// Berkas cahaya: kerucut terbuka yang memudar di ujung dan tepinya. Tanpa raymarching.
-function beam(color, strength, from, to, r0, r1) {
-  const dir = to.clone().sub(from), length = dir.length();
-  const geo = new THREE.CylinderGeometry(r0, r1, length, 32, 1, true);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color(color) }, strength: { value: strength } },
-    vertexShader: `varying vec2 v;varying vec3 n,e;
-    void main(){v=uv;n=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);e=-p.xyz;gl_Position=projectionMatrix*p;}`,
-    fragmentShader: `uniform vec3 color;uniform float strength;varying vec2 v;varying vec3 n,e;
-    void main(){
-      float edge=pow(abs(dot(normalize(n),normalize(e))),2.5);
-      float fade=pow(v.y,1.6)*smoothstep(0.,.25,v.y);
-      float near=smoothstep(.5,6.,length(e));
-      gl_FragColor=vec4(color*strength*edge*fade*near,1.);
-    }`,
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(from).addScaledVector(dir, 0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.normalize());
-  return mesh;
-}
-
 export function createAtmosphere(scene) {
-  const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const group = new THREE.Group();
-  group.add(
-    beam(0xffd9b0, 0.14, V(20.8, 18, -40.1), V(20.8, 0, -40.1), 3.2, 8),     // lampu plafon
-    beam(0xffa050, 0.24, V(5.8, 6.4, -38.8), V(5.8, 3.9, -38.8), 0.9, 2.4),  // lampu meja ke bawah
-    beam(0xffa050, 0.16, V(5.8, 7.5, -38.8), V(5.8, 12, -38.8), 0.8, 2.6),   // lampu meja ke atas
-    beam(0x7d96d8, 0.18, V(38, 7, -41.5), V(26, 0.2, -38), 1.6, 4.5),        // celah pintu
-    beam(0x8fa8d8, 0.14, V(24, 19, -15), V(25, 0, -20), 1, 9)                // luar (CCTV)
-  );
-  const COUNT = 350, points = new Float32Array(COUNT * 3);
+  const COUNT = 300, points = new Float32Array(COUNT * 3);
   for (let i = 0; i < COUNT; i++)
     points.set([2 + Math.random() * 34, Math.random() * 16, -54 + Math.random() * 28], i * 3);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(points, 3));
-  const dust = new THREE.Points(geo, new THREE.PointsMaterial({
-    color: 0xbfa98a, size: 0.045, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending
+  // Debu bulat bertepi lembut, memudar bila dekat kamera (tanpa kotak-kotak)
+  const dust = new THREE.Points(geo, new THREE.ShaderMaterial({
+    vertexShader: `varying float a;
+    void main(){vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;
+      gl_PointSize=clamp(36./-p.z,1.,4.);a=smoothstep(3.,9.,-p.z);}`,
+    fragmentShader: `varying float a;
+    void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(.5,.4,.26),a*smoothstep(.5,.1,d)*.35);}`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   }));
+  const group = new THREE.Group();
   group.add(dust);
   scene.add(group);
   return { group, update(t) { dust.position.set(Math.sin(t * 0.13) * 0.6, Math.sin(t * 0.21) * 0.4, Math.cos(t * 0.11) * 0.6); } };
