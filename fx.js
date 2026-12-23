@@ -6,10 +6,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
+export const OVERSCAN = 1.25;  // margin di luar layar untuk bloom
 const PIXEL_HEIGHT = 300;   // tinggi render internal; makin kecil makin kotak
 
 const Grade = {
-  defines: { LEVELS: '20.0' },
+  defines: { LEVELS: '12.0', OVERSCAN: OVERSCAN.toFixed(3) },
   uniforms: { tDiffuse: { value: null }, t: { value: 0 }, fear: { value: 0 } },
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse;uniform float t,fear;varying vec2 v;
@@ -17,14 +18,17 @@ const Grade = {
   float bayer4(vec2 a){return bayer2(.5*a)*.25+bayer2(a);}
   void main(){
     vec2 d=v-.5; float r=dot(d,d);
+    vec2 u=d/OVERSCAN+.5;                             // potong margin overscan
     vec2 o=d*r*(.008+fear*.05);                       // aberasi kromatik di tepi
-    vec3 c=vec3(texture2D(tDiffuse,v+o).r,texture2D(tDiffuse,v).g,texture2D(tDiffuse,v-o).b);
+    vec3 c=vec3(texture2D(tDiffuse,u+o).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u-o).b);
     float l=dot(c,vec3(.2126,.7152,.0722));
     c=mix(vec3(l),c,.82);                             // warna diredam
     c*=mix(vec3(.9,.98,1.12),vec3(1.06,1.,.92),smoothstep(.05,.6,l)); // bayangan dingin, terang hangat
     c*=1.-smoothstep(.1,.6,r)*(.75+fear*.2);          // vignette
-    c+=(fract(sin(dot(v+fract(t),vec2(12.9898,78.233)))*43758.5453)-.5)*.02; // grain
-    c=floor(c*LEVELS+bayer4(gl_FragCoord.xy))/LEVELS; // posterize + dithering
+    c+=(fract(sin(dot(v+fract(t),vec2(12.9898,78.233)))*43758.5453)-.5)*.01; // grain
+    c=pow(max(c,0.),vec3(.7));                        // beri bayangan lebih banyak tingkat
+    c=floor(c*LEVELS+mix(.5,bayer4(gl_FragCoord.xy),.45))/LEVELS; // posterize, dithering tipis
+    c=pow(c,vec3(1./.7));
     gl_FragColor=vec4(c,1.);
   }`
 };
@@ -32,10 +36,11 @@ const Grade = {
 // Volumetrik analitik (in-scattering lampu titik, cara Miles Macklin): integral sepanjang
 // sinar pandang, dipotong di kedalaman scene sehingga menyatu lembut dengan dinding dan perabot.
 const LIGHTS = [ // posisi, warna, kekuatan, radius
-  [[20.8, 17, -40.1], 0xffd9b0, 0.050, 11],  // lampu plafon
-  [[5.8, 6.9, -38.8], 0xffa050, 0.060, 6],   // lampu meja
-  [[12.25, 5.2, -32.4], 0x8fa8ff, 0.016, 4], // monitor
-  [[24, 16, -16], 0x8fa8d8, 0.045, 12]       // luar
+  // cincin plafon: empat titik mengikuti cincinnya, jadi pendar tetap ada walau hanya terlihat sebagian
+  ...[[4.2, 0], [-4.2, 0], [0, 4.2], [0, -4.2]].map(([x, z]) => [[20.8 + x, 17, -40.1 + z], 0xffd9b0, 0.028, 11]),
+  [[5.8, 6.9, -38.8], 0xffa050, 0.11, 9],    // lampu meja
+  [[12.25, 5.2, -32.4], 0x8fa8ff, 0.035, 6], // monitor
+  [[24, 16, -16], 0x8fa8d8, 0.07, 14]        // luar
 ];
 const Volume = {
   defines: { COUNT: LIGHTS.length },
@@ -103,7 +108,7 @@ export function createFX(renderer, scene, camera) {
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(ratio);
-    composer.setSize(innerWidth, innerHeight);
+    composer.setSize(Math.round(innerWidth * OVERSCAN), Math.round(innerHeight * OVERSCAN));
   };
   return {
     resize,

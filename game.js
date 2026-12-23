@@ -3,9 +3,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 import { bakeGI, probe } from './bake.js';
-import { createFX, createAtmosphere } from './fx.js';
+import { createFX, createAtmosphere, OVERSCAN } from './fx.js';
 import { initMenu } from './menu.js';
-import { retroTextures } from './retro.js';
+import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -89,8 +89,9 @@ const uiTex = new THREE.CanvasTexture(ui);
 uiTex.magFilter = THREE.NearestFilter;
 uiTex.colorSpace = THREE.SRGBColorSpace;
 const screenMat = new THREE.ShaderMaterial({
-  uniforms: { map: { value: uiTex }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
-  vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  uniforms: { snapGrid: snap, map: { value: uiTex }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
+  vertexShader: `uniform vec2 snapGrid;varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  ${SNAP_GLSL}}`,
   fragmentShader: `uniform sampler2D map;uniform float t,noise,cam;varying vec2 v;
   float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
   void main(){
@@ -106,7 +107,8 @@ const screenMat = new THREE.ShaderMaterial({
     #include <colorspace_fragment>
     gl_FragColor.rgb*=.8;   // layar ikut tone mapping di akhir: jaga teks tetap terbaca
   }`,
-  toneMapped: false
+  toneMapped: false,
+  polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4   // vertex goyang: cegah z-fighting
 });
 
 // Animatronik (dirakit dari primitif)
@@ -289,7 +291,10 @@ addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') wo
 addEventListener('blur', () => { keys.clear(); working = false; });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = camera.aspect < 1 ? 85 : 65;
+  // Render sedikit lebih lebar dari layar agar bloom lampu di tepi tidak hilang (dipotong di fx.js)
+  const fov = camera.aspect < 1 ? 85 : 65;
+  camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * OVERSCAN));
+  snap.value.set(110 * Math.max(1, camera.aspect), 110 * Math.max(1, 1 / camera.aspect)).multiplyScalar(OVERSCAN);
   camera.updateProjectionMatrix();
   fx.resize();
 });
@@ -309,7 +314,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   });
   const size = box.getSize(V()), center = box.getCenter(V());
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(size.x, size.y), screenMat);
-  screen.position.set(center.x, center.y, box.min.z - 0.03);
+  screen.position.set(center.x, center.y, box.min.z - 0.1);
   screen.rotation.y = Math.PI;
   scene.add(screen);
   SCREEN_VIEW.set(center.x, center.y, box.min.z - size.y * 1.05);
@@ -351,6 +356,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     renderer.shadowMap.needsUpdate = true;
   }
   air.group.visible = fx.high;
+  jitter(scene);   // setelah bake: material hasil clone ikut dipasang
   window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
