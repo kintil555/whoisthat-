@@ -30,6 +30,47 @@ const SEAT = V(12.3, 7.4, -34.8);
 const SCREEN_VIEW = V(12.25, 5, -31.6);
 let yaw = Math.PI, pitch = -0.28, zoom = 0;
 
+// Jalan & duduk. Kotak tabrakan: [minX, maxX, minZ, maxZ]
+const ROOM = [2, 36, -55, -28];
+const BLOCKS = [
+  [5, 17, -32, -27],   // meja kerja
+  [11, 15, -37, -33],  // kursi
+  [5, 23, -54, -42],   // kasur
+  [5, 7, -41, -37],    // meja lampu
+  [23, 35, -56, -53]   // lemari
+];
+const RADIUS = 0.8, STAND_Y = 9, SPEED = 9;
+const pos = V(17.5, STAND_Y, -35), eye = SEAT.clone(), keys = new Set();
+let seated = true;
+const nearChair = () => Math.hypot(pos.x - 13, pos.z + 35) < 5;
+const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM[3] &&
+  !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
+
+function toggleSit() {
+  if (state === 'intro' || state === 'reveal' || state === 'end' || watching) return;
+  if (seated) {
+    seated = false;
+    working = false;
+    pos.set(17.5, STAND_Y, -35);
+  } else if (nearChair()) {
+    seated = true;
+    yaw = Math.PI;
+    pitch = -0.28;
+  }
+  buttons();
+}
+
+function walk(dt) {
+  const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+  const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  if (!f && !r) return;
+  const step = SPEED * dt / Math.hypot(f, r);
+  const x = pos.x + (-Math.sin(yaw) * f + Math.cos(yaw) * r) * step;
+  const z = pos.z + (-Math.cos(yaw) * f - Math.sin(yaw) * r) * step;
+  if (free(x, pos.z)) pos.x = x;   // per sumbu agar bisa meluncur di dinding
+  if (free(pos.x, z)) pos.z = z;
+}
+
 // Kamera CCTV di posisi model Hikvision, mengarah ke pintu kamar
 const cctv = new THREE.PerspectiveCamera(70, 16 / 10, 1.5, 200);
 cctv.position.set(35, 19.5, -10.8);
@@ -128,8 +169,11 @@ function setState(s) {
   buttons();
 }
 function buttons() {
-  $('work').hidden = watching || !(state === 'work1' || state === 'work2');
-  $('cam').hidden = !(watching || state === 'knock1' || state === 'knock2');
+  $('walk').hidden = seated || state === 'intro' || state === 'end';
+  $('sit').hidden = state === 'intro' || state === 'end' || state === 'reveal' || watching || !(seated || nearChair());
+  $('sit').textContent = seated ? 'Berdiri (E)' : 'Duduk (E)';
+  $('work').hidden = !seated || watching || !(state === 'work1' || state === 'work2');
+  $('cam').hidden = !seated || !(watching || state === 'knock1' || state === 'knock2');
   $('cam').textContent = watching ? 'Tutup CCTV (C)' : 'CCTV (C)';
 }
 function toggleCam() {
@@ -181,7 +225,9 @@ function update(dt, t) {
   screenMat.uniforms.t.value = t;
 
   zoom += ((watching ? 1 : 0) - zoom) * Math.min(1, dt * 4);
-  camera.position.lerpVectors(SEAT, SCREEN_VIEW, zoom);
+  if (!seated) { walk(dt); buttons(); }
+  eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
+  camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
   const y = THREE.MathUtils.lerp(yaw, Math.PI, zoom);
   const p = THREE.MathUtils.lerp(pitch, -0.02, zoom);
   camera.rotation.set(p, y, 0, 'YXZ');
@@ -190,8 +236,8 @@ function update(dt, t) {
 // Input
 let drag = null;
 renderer.domElement.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; });
-addEventListener('pointerup', () => { drag = null; working = false; });
-addEventListener('pointercancel', () => { drag = null; working = false; });
+addEventListener('pointerup', () => { keys.delete('KeyW'); drag = null; working = false; });
+addEventListener('pointercancel', () => { keys.delete('KeyW'); drag = null; working = false; });
 addEventListener('pointermove', e => {
   if (!drag || watching) return;
   yaw += (e.clientX - drag[0]) * 0.004;
@@ -199,13 +245,18 @@ addEventListener('pointermove', e => {
   drag = [e.clientX, e.clientY];
 });
 $('work').addEventListener('pointerdown', () => { working = true; });
+$('walk').addEventListener('pointerdown', () => { keys.add('KeyW'); });
+$('sit').addEventListener('click', e => { e.currentTarget.blur(); toggleSit(); });
 $('cam').addEventListener('click', e => { e.currentTarget.blur(); toggleCam(); });
 addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code === 'KeyE' && !e.repeat) toggleSit();
   if (e.code === 'Space' && state !== 'intro') { e.preventDefault(); working = true; }
   if (e.code === 'KeyC' && !e.repeat) toggleCam();
 });
-addEventListener('keyup', e => { if (e.code === 'Space') working = false; });
-addEventListener('blur', () => { working = false; });
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') working = false; });
+addEventListener('blur', () => { keys.clear(); working = false; });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 1 ? 85 : 65;
@@ -228,7 +279,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', gltf => {
   screen.rotation.y = Math.PI;
   scene.add(screen);
   SCREEN_VIEW.set(center.x, center.y, box.min.z - size.y * 1.05);
-  window.game = { screen, scene, get state() { return state; }, size, center };
+  window.game = { pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Mulai';
   $('start').disabled = false;
   const clock = new THREE.Clock();
