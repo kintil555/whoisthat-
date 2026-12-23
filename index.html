@@ -1,10 +1,12 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@900&display=swap">
 <title>Lembur — Malam Pertama</title>
 <style>
+@font-face{font-family:VCR;src:url(vcr.ttf)}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#ddd;font:15px system-ui,sans-serif;touch-action:none}
 canvas{display:block;image-rendering:pixelated}
 #lockhint{position:fixed;top:16px;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 4px #000;pointer-events:none}
-#sub{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);box-sizing:border-box;width:min(760px,96%);height:clamp(130px,26vh,200px);padding:28px clamp(30px,7%,56px);background:url(frame.png) center/100% 100% no-repeat;color:#eee;font:clamp(14px,2.4vw,19px)/1.5 Georgia,serif;cursor:pointer;user-select:none}
+#sub{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);box-sizing:border-box;width:min(760px,96%);height:clamp(130px,26vh,200px);padding:28px clamp(30px,7%,56px);background:url(frame.png) center/100% 100% no-repeat;color:#eee;font:clamp(14px,2.4vw,20px)/1.4 VCR,monospace;cursor:pointer;user-select:none}
+#sub::before{content:attr(data-who);display:block;min-height:1.4em;color:#ffd35a}
 #sub.done::after{content:"Spasi ▼";position:absolute;right:48px;bottom:18px;font-size:12px;opacity:.7}
 #outline{position:fixed;inset:0;width:100%;height:100%;display:none;fill:none;stroke:#fff;stroke-width:2;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}

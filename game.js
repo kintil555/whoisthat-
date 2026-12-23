@@ -140,13 +140,13 @@ function visit(dt) {
   const before = scene_t;
   scene_t += dt;
   const passed = at => before < at && scene_t >= at;
-  if (passed(1)) say('…Tidak ada siapa-siapa.');
+  if (passed(1)) say('Jason|…Tidak ada siapa-siapa.');
   if (passed(3.2)) {
     friend.visible = pizza.visible = true;
     friend.position.set(24.3, 0, -28);
     friend.rotation.y = Math.PI;
     tone(400, 0.35, 0.6, 0, 'square'); tone(90, 0.5, 0.8);
-    say('"DOR!!"', '"Hahaha! Mukamu pucat banget, Jason."', '"Raka?! Bikin jantungan aja…"', '"Nih, kubawain pizza. Aku numpang nemenin, ya."');
+    say('Raka|DOR!!', 'Raka|Hahaha! Mukamu pucat banget, Jason.', 'Jason|Raka?! Bikin jantungan aja…', 'Raka|Nih, kubawain pizza. Aku numpang nemenin, ya.');
     pizza.position.set(24.3, 6.9, -29);
   }
   if (scene_t > 3.3 && !talking()) {
@@ -156,7 +156,7 @@ function visit(dt) {
     pizza.position.set(17, 4.5, -45.5);
     doorOpen = false;
     state = 'hangout';
-    say('Raka rebahan di kasur sambil main hp.', '"Santai, kerja aja. Aku di sini."', 'Setidaknya malam ini aku nggak sendirian.');
+    say('Raka rebahan di kasur sambil main hp.', 'Raka|Santai, kerja aja. Aku di sini.', 'Jason|Setidaknya malam ini aku nggak sendirian.');
   }
 }
 
@@ -182,7 +182,10 @@ let state = 'intro', progress = 0, working = false, watching = false, watched = 
 let pages = [], line = '', shown = 0, spaceUsed = false;
 const talking = () => !$('sub').hidden;
 function showPage() {
-  line = pages.shift() ?? '';
+  const page = pages.shift() ?? '';
+  const cut = page.indexOf('|');   // "Nama|ucapan"; tanpa nama = narasi
+  line = page.slice(cut + 1);
+  $('sub').dataset.who = cut < 0 ? '' : page.slice(0, cut);
   shown = 0;
   $('sub').textContent = '';
   $('sub').classList.remove('done');
@@ -204,11 +207,11 @@ function typeDialog(dt) {
 
 function setState(s) {
   state = s;
-  if (s === 'work1') say('Laporan_Q4 belum kelar juga.', 'Harus selesai sebelum pagi.');
-  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', '…Dari luar kamar?', 'Padahal aku sendirian di rumah.'); }
-  if (s === 'work2') say('"Tidak ada siapa-siapa. Mungkin cuma suara rumah."', 'Laporannya masih nunggu.');
-  if (s === 'knock2') { knock(5, 1); say('Ketukan lagi.', 'Lebih keras.'); }
-  if (s === 'door') say('CCTV juga kosong.', 'Aku harus lihat pintunya langsung.');
+  if (s === 'work1') say('Jason|Laporan_Q4 belum kelar juga.', 'Jason|Harus selesai sebelum pagi.');
+  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', 'Jason|…Dari luar kamar?', 'Jason|Padahal aku sendirian di rumah.'); }
+  if (s === 'work2') say('Jason|Tidak ada siapa-siapa. Mungkin cuma suara rumah.', 'Jason|Laporannya masih nunggu.');
+  if (s === 'knock2') { knock(5, 1); say('Jason|Ketukan lagi.', 'Jason|Lebih keras.'); }
+  if (s === 'door') say('Jason|CCTV juga kosong.', 'Jason|Aku harus lihat pintunya langsung.');
   if (s === 'end') {
     say();
     pc = false;
@@ -301,7 +304,7 @@ function update(dt, t) {
   // Kerja terkunci sampai sumber ketukan diperiksa
   if ((working || desktop.holding) && pc && desktop.front === 'doc' && (state === 'knock1' || state === 'knock2')) {
     working = false; desktop.up();
-    say('Nggak bisa fokus…', 'Suara tadi masih kepikiran.');
+    say('Jason|Nggak bisa fokus…', 'Jason|Suara tadi masih kepikiran.');
   }
   if ((working || desktop.holding) && canWork()) {
     progress = Math.min(100, progress + dt * 6);
@@ -311,8 +314,8 @@ function update(dt, t) {
   }
   if (watching) {
     watched += dt;
-    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Kosong. Tidak ada apa-apa.');
-    if (state === 'knock2' && watched > 4 && watched - dt <= 4) say('Kosong lagi…');
+    if (state === 'knock1' && watched > 4 && watched - dt <= 4) say('Jason|Kosong. Tidak ada apa-apa.');
+    if (state === 'knock2' && watched > 4 && watched - dt <= 4) say('Jason|Kosong lagi…');
   }
   const glitch = 0;
   screenMat.uniforms.noise.value = glitch;

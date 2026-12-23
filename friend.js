@@ -49,7 +49,7 @@ export async function createFriend() {
   pizza.add(pie.scene);
 
   const phone = box(0.09, 0.15, 0.015, new THREE.MeshBasicMaterial({ color: 0x8fb7ff }));
-  phone.position.set(0, 1.17, 0.4);
+  phone.position.set(0, 1.17, 0.3);
   phone.rotation.x = -0.5;
   phone.visible = false;
   friend.add(phone);
