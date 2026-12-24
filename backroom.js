@@ -212,6 +212,14 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
         ['backroom.glb', 'core_holder.glb', 'core.glb', 'flashlight.glb'].map(file => loader.loadAsync(file)));
       await Promise.all([map, torch].map(g => retroTextures(g.scene).catch(e => console.warn('Tekstur retro dilewati:', e))));
       world = buildWorld(map.scene, scene);
+      // karpet: tanpa normal map, plus sedikit cahaya sendiri agar lantai tidak hitam
+      world.chunks.forEach(({ material: m }) => {
+        if (m.name !== 'Carpet') return;
+        m.normalMap = null;
+        m.emissive.set(0x606060);
+        m.emissiveMap = m.map;
+        m.needsUpdate = true;
+      });
       world.chunks.forEach(c => { if (/Lamp Diffuser ON/.test(c.material.name) && !lampMaterials.includes(c.material)) lampMaterials.push(c.material); });
       spots = plan(world);
 
