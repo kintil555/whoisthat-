@@ -43,26 +43,3 @@ export async function retroTextures(root) {
     texture.needsUpdate = true;
   }
 }
-
-// Vertex "goyang" ala konsol PS1: posisi di layar dibulatkan ke grid kasar,
-// sehingga tepi face bergeser sedikit setiap kamera bergerak.
-export const snap = { value: new THREE.Vector2(160, 100) };   // setengah resolusi grid
-export const SNAP_GLSL = `if(gl_Position.w>0.)
-  gl_Position.xy=floor(gl_Position.xy/gl_Position.w*snapGrid+.5)/snapGrid*gl_Position.w;`;
-
-export function jitter(root) {
-  root.traverse(o => {
-    if (!o.isMesh) return;
-    for (const m of [].concat(o.material)) {
-      if (m.isShaderMaterial || m.userData.jitter) continue;
-      m.userData.jitter = true;
-      m.onBeforeCompile = shader => {
-        shader.uniforms.snapGrid = snap;
-        shader.vertexShader = 'uniform vec2 snapGrid;\n' +
-          shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + SNAP_GLSL);
-      };
-      m.customProgramCacheKey = () => 'ps1';
-      m.needsUpdate = true;
-    }
-  });
-}

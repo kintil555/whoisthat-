@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { playSound } from './sounds.js';
-import { retroTextures, jitter } from './retro.js';
+import { retroTextures } from './retro.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const OPEN_ANGLE = -1.75, FADE = 1.2, FLOOR = 1, EYE = 9;
@@ -78,7 +78,6 @@ async function loadOutside() {
   await retroTextures(gltf.scene).catch(e => console.warn('Tekstur retro dilewati:', e));
   scene.add(gltf.scene);
   addLamps(scene, gltf.scene);
-  jitter(scene);
   return scene;
 }
 
@@ -159,8 +158,13 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     const from = pos.y, friendFrom = friend.position.y;
     knock(1, 1);
     playSound(audio(), 'jumpscare');
+    let next = 0;
     for (let t = 0; t < FALL; t += dt) {
       const k = t / FALL;
+      if (t >= next) { playSound(audio(), 'vhs'); next += 0.85; }
+      fx.glitch = Math.min(1, 0.45 + k);
+      fx.roll = k * k * Math.PI * 4;   // berputar makin cepat
+      friend.rotation.z = fx.roll * 0.6;
       pos.y = from - 30 * k * k;
       friend.position.y = friendFrom - 30 * k * k;
       fx.shake = 0.14 * (1 - k * 0.5);
@@ -171,7 +175,8 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
       yield;
     }
     fade(1);
-    fx.shake = fx.fear = 0;
+    fx.shake = fx.fear = fx.glitch = fx.roll = 0;
+    friend.rotation.z = 0;
     fx.lens = 1;
   }
 

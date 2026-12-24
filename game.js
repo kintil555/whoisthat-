@@ -15,7 +15,7 @@ import { createLeave } from './leave.js';
 import { createBackroom } from './backroom.js';
 import { loadSounds, playSound } from './sounds.js';
 import { initDebug } from './debug.js';   // DEBUG
-import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
+import { retroTextures } from './retro.js';
 
 const $ = id => document.getElementById(id);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -159,10 +159,9 @@ const cursorTex = new THREE.TextureLoader().load('mouse.png');
 cursorTex.magFilter = THREE.NearestFilter;
 cursorTex.colorSpace = THREE.SRGBColorSpace;
 const screenMat = new THREE.ShaderMaterial({
-  uniforms: { snapGrid: snap, map: { value: uiTex }, feed: { value: feed.texture }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 },
+  uniforms: { map: { value: uiTex }, feed: { value: feed.texture }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 },
     cursor: { value: cursorTex }, mouse: { value: new THREE.Vector2(ui.width / 2, ui.height / 2) } },
-  vertexShader: `uniform vec2 snapGrid;varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-  ${SNAP_GLSL}}`,
+  vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader: `uniform sampler2D map,feed,cursor;uniform vec2 mouse;uniform float t,noise,cam;varying vec2 v;
   float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
   void main(){
@@ -503,8 +502,8 @@ function update(dt, t) {
   camera.position.y += (Math.abs(Math.sin(bobPhase)) - 0.5) * BOB_Y * bobAmount * calm;
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
   const p = THREE.MathUtils.lerp(pitch, 0, zoom);
-  const { shake, lens } = state === 'backroom' ? backroom.fx : state === 'leave' ? leave.fx : visit.fx;
-  camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, roll * calm + (Math.random() - 0.5) * shake, 'YXZ');
+  const { shake, lens, roll: spin = 0 } = state === 'backroom' ? backroom.fx : state === 'leave' ? leave.fx : visit.fx;
+  camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, roll * calm + spin + (Math.random() - 0.5) * shake, 'YXZ');
   if (camera.zoom !== lens) { camera.zoom = lens; camera.updateProjectionMatrix(); }
   hover = !pc && !move && seated && state !== 'intro' && state !== 'end' && !!aim();
   drawOutline();
@@ -663,7 +662,6 @@ function resize() {
   // Render sedikit lebih lebar dari layar agar bloom lampu di tepi tidak hilang (dipotong di fx.js)
   const fov = camera.aspect < 1 ? settings.fov + 20 : settings.fov;
   camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * OVERSCAN));
-  snap.value.set(110 * Math.max(1, camera.aspect), 110 * Math.max(1, 1 / camera.aspect)).multiplyScalar(OVERSCAN);
   camera.updateProjectionMatrix();
   fitScreen();
   fx.resize();
@@ -774,7 +772,6 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   });
   leaf.forEach(o => door.attach(o));
   air.group.visible = PRESETS[quality].dust;
-  jitter(scene);   // setelah bake: material hasil clone ikut dipasang
   renderFeed();    // pemanasan: tekstur & shader CCTV diunggah sekarang, bukan saat pertama dibuka
   window.game = { backroom, baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Memuat suara…';
@@ -824,7 +821,8 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
       frameTimer = Math.max(0, frameTimer + 1 / preset.pcFps);
     }
     redraw = false;
-    fx.render(t, fear);
+    const cine = state === 'backroom' ? backroom.fx : state === 'leave' ? leave.fx : {};
+    fx.render(t, fear, cine.glitch, cine.dizzy);
   });
 }, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
 () => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });

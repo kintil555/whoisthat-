@@ -11,16 +11,25 @@ export const OVERSCAN = 1.25;  // margin di luar layar untuk bloom
 
 const Grade = {
   defines: { LEVELS: '12.0', OVERSCAN: OVERSCAN.toFixed(3) },
-  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, fear: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, t: { value: 0 }, fear: { value: 0 }, glitch: { value: 0 }, dizzy: { value: 0 } },
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform sampler2D tDiffuse;uniform float t,fear;varying vec2 v;
+  fragmentShader: `uniform sampler2D tDiffuse;uniform float t,fear,glitch,dizzy;varying vec2 v;
   float bayer2(vec2 a){a=floor(a);return fract(a.x/2.+a.y*a.y*.75);}
   float bayer4(vec2 a){return bayer2(.5*a)*.25+bayer2(a);}
   void main(){
     vec2 d=v-.5; float r=dot(d,d);
     vec2 u=d/OVERSCAN+.5;                             // potong margin overscan
-    vec2 o=d*r*(.008+fear*.05);                       // aberasi kromatik di tepi
+    float step_=floor(t*18.);
+    float row=floor(v.y*24.), n=fract(sin(row*91.7+step_*13.3)*43758.5453);
+    u.x+=glitch*(step(.72,n)*(n-.86)*.9+sin(v.y*180.+t*60.)*.004);      // sobekan baris
+    u.y=fract(u.y+glitch*step(.9,fract(sin(step_*7.1)*913.7))*.08);    // gambar meloncat
+    u+=dizzy*vec2(sin(v.y*7.+t*2.1),cos(v.x*6.+t*1.7))*.008;           // bergelombang
+    vec2 o=d*r*(.008+fear*.05)+vec2(glitch*.018,0.);                       // aberasi kromatik di tepi
     vec3 c=vec3(texture2D(tDiffuse,u+o).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u-o).b);
+    vec2 g=dizzy*vec2(cos(t*1.9),sin(t*1.3))*.025;                    // pandangan ganda
+    c=mix(c,(texture2D(tDiffuse,u+g).rgb+texture2D(tDiffuse,u-g).rgb)*.5,min(dizzy,1.)*.6);
+    c*=1.-glitch*.35*step(.5,fract(gl_FragCoord.y*.25));               // garis VHS
+    c+=glitch*(fract(sin(dot(floor(v*vec2(160.,90.))+step_,vec2(12.9898,78.233)))*43758.5453)-.5)*.3;
     float l=dot(c,vec3(.2126,.7152,.0722));
     c=mix(vec3(l),c,.82);                             // warna diredam
     c*=mix(vec3(.9,.98,1.12),vec3(1.06,1.,.92),smoothstep(.05,.6,l)); // bayangan dingin, terang hangat
@@ -124,7 +133,9 @@ export function createFX(renderer, scene, camera) {
     setScene(next) { main.scene = next; indoor = false; resize(); },
     setSharp(value) { sharp = value; resize(); },
     setQuality(value) { preset = value; resize(); },
-    render(t, fear) {
+    render(t, fear, glitch = 0, dizzy = 0) {
+      grade.uniforms.glitch.value = glitch;
+      grade.uniforms.dizzy.value = dizzy;
       grade.uniforms.t.value = t;
       grade.uniforms.fear.value = fear;
       composer.render();

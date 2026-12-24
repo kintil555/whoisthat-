@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { playSound } from './sounds.js';
-import { retroTextures, jitter } from './retro.js';
+import { retroTextures } from './retro.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const SCALE = 5.2;              // 1 meter = 5.2 satuan (sama dengan karakter)
@@ -11,7 +11,7 @@ const EYE = 9, CEIL = 15.6;
 const RADIUS = 1.3, CELL = 1.3; // radius pemain dan ukuran petak tabrakan
 const CHUNK = 80, VIEW = 130;   // potongan peta & jarak gambar (sisanya tertutup kabut)
 const SPAWN_PATH = 220;         // jarak jalan dari titik no clip ke core
-const REACH = 7, WAKE = 2.8, LAMPS = 6;
+const REACH = 7, WAKE = 8, LAMPS = 6;
 const FOG = 0x0c0b04;
 
 const NOTES = [
@@ -242,7 +242,6 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
         scene.add(paper);
         papers.push(paper);
       });
-      jitter(scene);
     })();
   }
 
@@ -274,6 +273,29 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
     sound = null;
   }
 
+  // kelopak mata: dua bidang gelap bertepi lembut; open 0 = terpejam
+  const BLINK = [[0, 0], [0.9, 0], [1.7, 0.45], [2.2, 0], [3.1, 0.7], [3.6, 0.05], [4.6, 1], [5.6, 1], [6, 0.2], [6.6, 1]];
+  const lie = V(0, 0, 0);
+  let lids = null;
+  function eyelids() {
+    const list = ['top', 'bottom'].map(edge => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:fixed;left:-10%;width:120%;height:75%;${edge}:0;pointer-events:none;` +
+        `background:linear-gradient(to ${edge},transparent,#000 22%)`;
+      fadeEl.after(el);
+      return el;
+    });
+    const set = open => list.forEach((el, i) => { el.style.transform = `translateY(${(i ? 1 : -1) * open * 100}%)`; });
+    set(0);
+    return { set, remove: () => list.forEach(el => el.remove()) };
+  }
+  function blink(at) {
+    const i = BLINK.findIndex(k => k[0] > at);
+    if (i < 0) return 1;
+    const [a, from] = BLINK[i - 1], [b, to] = BLINK[i];
+    return from + (to - from) * smooth((at - a) / (b - a));
+  }
+
   function start() {
     scene.add(camera, friend);
     onScene(scene);
@@ -294,6 +316,15 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
     crumbs.length = 0;
     startSound();
     tone(45, 0.7, 0.9);   // jatuh berdebum
+    playSound(audio(), 'vhs');
+    // Raka tengkurap melintang di depan Jason
+    const dx = side[0], dz = side[1], len = Math.hypot(dx, dz) || 1;
+    lie.set(spawn.x + dx, 0, spawn.z + dz);
+    look.yaw = Math.atan2(-dx, -dz);
+    friend.rotation.order = 'YXZ';
+    friend.rotation.set(Math.PI / 2, look.yaw + Math.PI / 2, 0);
+    friend.position.set(lie.x + dz / len * 4, 1, lie.z - dx / len * 4);
+    lids = eyelids();
     phase = 'wake'; t = 0;
     renderer.compile(scene, camera);
   }
@@ -450,14 +481,25 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
     fx.fear = 0.2 + (blackout > 0 ? 0.3 : 0);
     fx.lens = 1 + Math.sin(time * 0.6) * 0.025;   // ruang terasa "bernapas"
     fx.dim = 1.7;
+    fx.dizzy = Math.max(0, (fx.dizzy ?? 0) - dt / 5);
+    fx.roll = Math.sin(time * 1.6) * 0.12 * fx.dizzy;
     if (phase === 'wake') {
-      fadeEl.style.opacity = Math.max(0, 1 - t / WAKE);
-      const rise = smooth((t - 0.8) / (WAKE - 0.8));
-      pos.y = 1.8 + (EYE - 1.8) * rise;
-      look.pitch = 1 - rise;
+      fadeEl.style.opacity = 0;
+      lids.set(blink(t));
+      const push = smooth((t - 3.6) / 1.6), rise = smooth((t - 5.4) / 2.4);   // topang badan, lalu berdiri
+      pos.y = 1 + 2.5 * push + (EYE - 3.5) * rise;
+      look.pitch = -0.05 - 0.45 * push * (1 - rise);
+      fx.dizzy = 1 - 0.35 * rise;
+      fx.roll = 1.25 * (1 - push) + Math.sin(t * 1.6) * 0.16 * (1 - rise * 0.4);   // pipi menempel lantai
       fx.shake = 0.03 * Math.max(0, 1 - t);
+      const up = smooth((t - 4.6) / 2.8);
+      friend.rotation.x = Math.PI / 2 * (1 - up) + Math.sin(t * 2.5) * 0.04 * (1 - up);
+      friend.position.y = 1 - up;
       if (t >= WAKE) {
-        fadeEl.style.opacity = 0;
+        lids.remove();
+        friend.rotation.x = 0;
+        friend.position.y = 0;
+        look.pitch = 0;
         pos.y = EYE;
         fx.shake = 0;
         say(

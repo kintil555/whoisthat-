@@ -7,6 +7,7 @@ const CLIPS = {
   peek: { file: 'peek.mp3', from: 4.55 },
   eat: { file: 'eat_pizza.mp3', from: 0.4, gain: 6 },   // rekaman asli pelan, dikeraskan
   ritual: { file: 'ritual.mp3', from: 0, gain: 1.6 },   // dari balik pintu tetangga
+  vhs: { file: 'vhs.mp3', from: 0, gain: 1.5 },
   walk: { file: 'walk.mp3', from: 0, gain: 2 }
 };
 const buffers = {};
