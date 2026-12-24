@@ -10,6 +10,7 @@ import { createFriend } from './friend.js';
 import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
 import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
+import { createAftermath } from './aftermath.js';
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -74,6 +75,7 @@ const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM
 
 function toggleSit() {
   if (move || state === 'visit' || state === 'dinner') return;
+  if (state === 'check') { if (!pc) aftermath.interact(yaw, pitch); buttons(); return; }
   if (state === 'eat' && !pc && nearPizza()) return startDinner();
   if (state === 'door' && !pc && nearDoor()) return openDoor();
   if (state === 'intro' || state === 'end' || pc) return;
@@ -224,8 +226,24 @@ const dinner = createDinner({
   friend, camera, pos, tone, knock: (n, vol) => knock(n, vol),
   say: (...text) => say(...text),
   talking: () => talking(),
+  done() { startAftermath(); }
+});
+
+// Setelah makan (aftermath.js)
+const aftermath = createAftermath({
+  scene, friend, door, pos, tone, nearDoor,
+  audio: () => ac,
+  say: (...text) => say(...text),
+  talking: () => talking(),
   done() { setState('end'); }
 });
+function startAftermath() {
+  keys.clear();
+  setState('check');
+  aftermath.start();
+  pos.set(20, STAND_Y, -35);   // berdiri dari kasur, di lantai yang bisa dilalui
+  startMove(pos, yaw, 0);
+}
 
 // Cerita
 let state = 'intro', progress = 0, working = false, watching = false, watched = 0, keyT = 0;
@@ -301,8 +319,8 @@ function buttons() {
   $('walk').hidden = touch || !walking;
   showStick(walking);
   $('sit').hidden = over || state === 'visit' || state === 'dinner' || pc ||
-    !(seated || nearChair() || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
-  $('sit').textContent = state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
+    !(seated || (state === 'check' ? aftermath.prompt() : nearChair()) || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
+  $('sit').textContent = state === 'check' ? aftermath.prompt() : state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
   $('cam').hidden = !pc || watching || over;
   $('leave').hidden = !pc || over;
@@ -401,7 +419,12 @@ function update(dt, t) {
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
   if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
   else if (state === 'dinner') ({ yaw, pitch } = dinner.update(dt));
-  else if (!seated && !move) { walk(dt); buttons(); }
+  else if (!seated && !move) {
+    const forced = state === 'check' ? aftermath.update(dt, yaw, pitch) : null;
+    if (forced) ({ yaw, pitch } = forced);
+    else walk(dt);
+    buttons();
+  }
   if (move) stepMove(dt);
   else eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
   sway(dt);
@@ -432,7 +455,7 @@ function lockHint() {
 // ganti mouse <-> sentuh: tombol, joystick, dan petunjuk kursor ikut menyesuaikan
 onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
-  if (pc || move) return;
+  if (pc || move || (state === 'check' && aftermath.locked())) return;
   const speed = 0.0025 * settings.sens;
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -0.8, 0.8);
