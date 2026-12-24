@@ -1,4 +1,5 @@
-// Keluar kamar, pindah ke koridor apartemen, lalu mengetuk pintu tetangga
+// Keluar kamar, pindah ke koridor apartemen, lalu mengetuk pintu tetangga.
+// Pemain jalan dan melihat sendiri; cerita hanya menggerakkan Raka dan menunggu aksi pemain.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -8,6 +9,13 @@ import { retroTextures, jitter } from './retro.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const OPEN_ANGLE = -1.75, FADE = 1.2, FLOOR = 1, EYE = 9;
 const NEIGHBOR_DOOR = V(-49, 8, 72.6);
+const RADIUS = 0.8, REACH = 11;
+// tembok koridor apart.glb: [minX, maxX, minZ, maxZ]
+const BOUNDS = [-106, 94, -25, 72];
+const WALLS = [
+  [-109, -84.4, 16.5, 21.5], [-84.5, -79.5, 16.4, 75.9], [-81.8, -21.6, 72.1, 77.2], [-23.5, -18.5, 16.4, 75.9],
+  [-18.6, 6, 16.5, 21.5], [5.9, 10.9, 16.4, 75.9], [8.6, 68.9, 72.1, 77.2], [67, 72, 16.4, 75.9], [71.9, 96.5, 16.5, 21.5]
+];
 
 // koridor apartemen: scene terpisah supaya lampu dan benda kamar tidak ikut
 async function loadOutside() {
@@ -27,10 +35,10 @@ async function loadOutside() {
   return scene;
 }
 
-export async function createLeave({ friend, door, pos, audio, say, talking, knock, fadeEl, enterOutside, done }) {
+export async function createLeave({ friend, door, pos, roomFree, audio, say, talking, knock, fadeEl, enterOutside, done }) {
   const outside = await loadOutside();
-  const look = { yaw: 0, pitch: 0, snap: false };
-  let script = null, swing = 0, gaze = null, dt = 0;
+  let script = null, swing = 0, dt = 0, snap = null;
+  let inCorridor = false, frozen = false, action = null, pressed = false;
   const walkers = [];
 
   const fade = value => { fadeEl.style.opacity = Math.min(1, Math.max(0, value)); };
@@ -41,83 +49,86 @@ export async function createLeave({ friend, door, pos, audio, say, talking, knoc
     fade(to);
   }
   function* speak(...pages) { say(...pages); while (talking()) yield; }
+  // tunggu pemain mendekat lalu menekan E / tombol
+  function* press(label, near) {
+    pressed = false;
+    while (!(pressed && near())) { action = near() ? label : null; pressed = false; yield; }
+    action = null;
+    pressed = false;
+  }
+  const distance = (x, z) => Math.hypot(pos.x - x, pos.z - z);
 
-  // jalan mengikuti titik-titik; Raka memakai animasi langkah, Jason cukup posisi (bob dari game.js)
-  function walkTo(who, path, speed) {
-    const at = who === friend ? friend.position : pos;
-    walkers.push({ who, at, path: path.map(([x, z]) => V(x, at.y, z)), speed, stride: 0 });
+  // Raka jalan mengikuti titik-titik; leash: berhenti menunggu bila Jason tertinggal
+  function walkTo(path, speed, leash = Infinity) {
+    walkers.length = 0;
+    walkers.push({ path: path.map(([x, z]) => V(x, friend.position.y, z)), speed, leash, stride: 0, waiting: false });
   }
   function moveWalkers() {
-    for (let i = walkers.length - 1; i >= 0; i--) {
-      const w = walkers[i], to = w.path[0], left = w.at.distanceTo(to), step = w.speed * dt;
-      if (w.who === friend) {
-        const before = w.stride;
-        w.stride += step * Math.PI * 2 / 8.4;
-        friend.walk(w.stride);
-        friend.rotation.y = Math.atan2(to.x - w.at.x, to.z - w.at.z);
-        if (Math.floor(w.stride / Math.PI) !== Math.floor(before / Math.PI)) playSound(audio(), 'walk');
-      }
-      if (left > step) { w.at.lerp(to, step / left); continue; }
-      w.at.copy(to);
-      w.path.shift();
-      if (!w.path.length) {
-        walkers.splice(i, 1);
-        if (w.who === friend) friend.stand();
-      }
+    const w = walkers[0];
+    if (!w) return;
+    const at = friend.position, to = w.path[0], left = at.distanceTo(to), step = w.speed * dt;
+    if (distance(at.x, at.z) > w.leash) {
+      if (!w.waiting) friend.stand();
+      w.waiting = true;
+      face(pos);
+      return;
+    }
+    w.waiting = false;
+    const before = w.stride;
+    w.stride += step * Math.PI * 2 / 8.4;
+    friend.walk(w.stride);
+    face(to);
+    if (Math.floor(w.stride / Math.PI) !== Math.floor(before / Math.PI)) playSound(audio(), 'walk');
+    if (left > step) return void at.lerp(to, step / left);
+    at.copy(to);
+    w.path.shift();
+    if (!w.path.length) {
+      walkers.length = 0;
+      friend.stand();
     }
   }
   const face = point => { friend.rotation.y = Math.atan2(point.x - friend.position.x, point.z - friend.position.z); };
-  function place(raka, jason, target) {
-    walkers.length = 0;
-    friend.stand();
-    friend.position.set(raka[0], FLOOR, raka[1]);
-    pos.set(jason[0], FLOOR + EYE, jason[1]);
-    gaze = target;
-    look.yaw = Math.atan2(jason[0] - target.x, jason[1] - target.z);
-    look.pitch = 0;
-    look.snap = true;
+
+  // Jason tidak bisa menembus tembok; di kamar, ambang pintu baru terbuka setelah pintu dibuka
+  function free(x, z) {
+    if (frozen) return false;
+    if (!inCorridor) return roomFree(x, z) || (swing !== 0 && x >= 23.2 && x <= 25.6 && z >= -30 && z <= -16);
+    const [minX, maxX, minZ, maxZ] = BOUNDS;
+    return x >= minX && x <= maxX && z >= minZ && z <= maxZ &&
+      !WALLS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
   }
-  const rakaHead = () => V(friend.position.x, friend.position.y + 7, friend.position.z);
 
   function* story() {
-    yield* speak('Raka|Ya udah, ayo kita cek bareng.', 'Jason|…Oke.');
-
-    // keluar kamar: Raka turun dari kasur dan jalan duluan, Jason menyusul
+    say('Raka|Ya udah, ayo kita cek bareng.', 'Jason|…Oke.');
     friend.stand();
-    friend.position.set(16, 0, -40.8);
-    gaze = rakaHead;
-    walkTo(friend, [[20, -38], [23, -33], [24.3, -29], [24.3, -15]], 7);
-    yield* wait(0.9);
-    walkTo(pos, [[23.5, -37], [24.2, -31]], 6);
+    friend.position.set(16, FLOOR, -40.8);
+    walkTo([[20, -38], [21, -31.5]], 7);
+    yield* press('Buka pintu (E)', () => distance(24.3, -29) < 6);
     swing = OPEN_ANGLE;
     playSound(audio(), 'door');
-    while (walkers.length) yield;
-    walkTo(pos, [[24.2, -21]], 5);
     yield* wait(0.8);
+    walkTo([[24.3, -29], [24.3, -15]], 7);
+    while (pos.z < -21) yield;
+    frozen = true;
     yield* fadeTo(1);
 
-    // koridor apartemen
+    // koridor apartemen: keluar dari pintu unit Jason
     enterOutside(outside);
-    swing = 0;
-    door.rotation.y = 0;
-    place([35, 5], [43, 11], V(35, 8, 5));
-    gaze = rakaHead;
+    inCorridor = true;
+    swing = door.rotation.y = 0;
+    pos.set(41.5, FLOOR + EYE, 66);
+    snap = { yaw: 0, pitch: 0 };   // menghadap ke lorong
+    friend.stand();
+    friend.position.set(37, FLOOR, 55);
     face(pos);
+    say('Raka|Jas, sekalian cek tetangga sebelah, yuk.', 'Raka|Dari kemarin memang aneh.',
+      'Jason|Iya. Aku juga pernah dengar suara kayak ritual dari sana.');
     yield* fadeTo(0);
-    yield* speak(
-      'Raka|Jas, sekalian cek tetangga sebelah, yuk.',
-      'Raka|Dari kemarin memang aneh.',
-      'Jason|Iya. Aku juga pernah dengar suara kayak ritual dari sana.'
-    );
-    walkTo(friend, [[8, 5]], 8);
-    walkTo(pos, [[17, 9]], 8);
-    yield* wait(1.8);
-    yield* fadeTo(1);
+    frozen = false;
+    walkTo([[33, 20], [28, 6], [-44, 6], [-52, 30], [-54, 64]], 9, 24);
 
-    // depan pintu tetangga
-    place([-50.5, 65], [-44, 59], NEIGHBOR_DOOR);
+    yield* press('Ketuk pintu (E)', () => !walkers.length && distance(NEIGHBOR_DOOR.x, NEIGHBOR_DOOR.z) < REACH);
     face(NEIGHBOR_DOOR);
-    yield* fadeTo(0);
     yield* speak('Raka|Permisi…');
     knock(3, 0.8);
     yield* speak('Tok. Tok. Tok.');
@@ -125,6 +136,7 @@ export async function createLeave({ friend, door, pos, audio, say, talking, knoc
     playSound(audio(), 'ritual');
     yield* wait(2.6);
     yield* speak('Jason|…Rak. Kamu dengar itu?');
+    frozen = true;
     yield* fadeTo(1);
     done();
   }
@@ -133,21 +145,16 @@ export async function createLeave({ friend, door, pos, audio, say, talking, knoc
     swing = door.rotation.y;
     script = story();
   }
+  // Mengembalikan arah pandang baru hanya saat pindah lokasi, selain itu null
   function update(delta) {
     dt = delta;
-    look.snap = false;
     moveWalkers();
     door.rotation.y += (swing - door.rotation.y) * Math.min(1, dt * 2);
     if (script?.next().done) script = null;
-    const target = typeof gaze === 'function' ? gaze() : gaze;
-    if (target && !look.snap) {
-      const k = Math.min(1, dt * 4), dx = target.x - pos.x, dz = target.z - pos.z;
-      const yaw = Math.atan2(-dx, -dz);
-      look.yaw += Math.atan2(Math.sin(yaw - look.yaw), Math.cos(yaw - look.yaw)) * k;
-      look.pitch += (Math.atan2(target.y - pos.y, Math.hypot(dx, dz)) - look.pitch) * k;
-    }
-    return look;
+    const view = snap;
+    snap = null;
+    return view;
   }
 
-  return { start, update };
+  return { start, update, free, prompt: () => action, interact: () => { pressed = true; } };
 }

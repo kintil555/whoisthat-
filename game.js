@@ -73,11 +73,13 @@ function stepMove(dt) {
   if (k === 1) move = null;
 }
 const nearChair = () => Math.hypot(pos.x - 13, pos.z + 35) < 5;
-const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM[3] &&
+const free = (x, z) => state === 'leave' ? leave.free(x, z) : inRoom(x, z);
+const inRoom = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM[3] &&
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
-  if (move || state === 'visit' || state === 'dinner' || state === 'leave') return;
+  if (move || state === 'visit' || state === 'dinner') return;
+  if (state === 'leave') { leave.interact(); buttons(); return; }
   if (state === 'check') { if (!pc) aftermath.interact(yaw, pitch); buttons(); return; }
   if (state === 'eat' && !pc && nearPizza()) return startDinner();
   if (state === 'door' && !pc && nearDoor()) return openDoor();
@@ -249,6 +251,7 @@ const aftermath = createAftermath({
 // Keluar kamar ke apartemen (leave.js)
 const leave = await createLeave({
   friend, door, pos,
+  roomFree: (x, z) => inRoom(x, z),
   audio: () => ac,
   say: (...text) => say(...text),
   talking: () => talking(),
@@ -338,12 +341,12 @@ function setState(s) {
 }
 function buttons() {
   const over = state === 'intro' || state === 'end';
-  const walking = !(seated || over || state === 'visit' || state === 'dinner' || state === 'leave');
+  const walking = !(seated || over || state === 'visit' || state === 'dinner');
   $('walk').hidden = touch || !walking;
   showStick(walking);
-  $('sit').hidden = over || state === 'visit' || state === 'dinner' || state === 'leave' || pc ||
-    !(seated || (state === 'check' ? aftermath.prompt() : nearChair()) || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
-  $('sit').textContent = state === 'check' ? aftermath.prompt() : state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
+  $('sit').hidden = over || state === 'visit' || state === 'dinner' || pc ||
+    !(seated || (state === 'check' ? aftermath.prompt() : state === 'leave' ? leave.prompt() : nearChair()) || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
+  $('sit').textContent = state === 'check' ? aftermath.prompt() : state === 'leave' ? leave.prompt() : state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
   $('cam').hidden = !pc || watching || over;
   $('leave').hidden = !pc || over;
@@ -444,8 +447,10 @@ function update(dt, t) {
   else if (state === 'dinner') ({ yaw, pitch } = dinner.update(dt));
   else if (state === 'leave') {
     const view = leave.update(dt);
-    ({ yaw, pitch } = view);
-    if (view.snap) { move = null; eye.copy(pos); lastEye.copy(eye); lastYaw = yaw; }
+    if (view) {   // pindah lokasi: kamera langsung menghadap arah baru, sesudahnya bebas
+      ({ yaw, pitch } = view);
+      move = null; eye.copy(pos); lastEye.copy(eye); lastYaw = yaw;
+    } else if (!move) walk(dt);
     buttons();
   }
   else if (!seated && !move) {
@@ -484,7 +489,7 @@ function lockHint() {
 // ganti mouse <-> sentuh: tombol, joystick, dan petunjuk kursor ikut menyesuaikan
 onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
-  if (pc || move || (state === 'check' && aftermath.locked()) || state === 'leave') return;
+  if (pc || move || (state === 'check' && aftermath.locked())) return;
   const speed = 0.0025 * settings.sens;
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -0.8, 0.8);

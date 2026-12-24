@@ -49,11 +49,12 @@ const Volume = {
     invProjection: { value: new THREE.Matrix4() }, world: { value: new THREE.Matrix4() },
     lightPos: { value: LIGHTS.map(l => new THREE.Vector3(...l[0])) },
     lightColor: { value: LIGHTS.map(l => new THREE.Color(l[1]).multiplyScalar(l[2])) },
-    radius: { value: LIGHTS.map(l => l[3]) }
+    radius: { value: LIGHTS.map(l => l[3]) },
+    glow: { value: 1 }
   },
   vertexShader: Grade.vertexShader,
   fragmentShader: `uniform sampler2D tDiffuse,tDepth;uniform mat4 invProjection,world;
-  uniform vec3 lightPos[COUNT],lightColor[COUNT];uniform float radius[COUNT];varying vec2 v;
+  uniform vec3 lightPos[COUNT],lightColor[COUNT];uniform float radius[COUNT],glow;varying vec2 v;
   void main(){
     vec3 c=texture2D(tDiffuse,v).rgb;
     // Piksel NaN/Inf akan disebar bloom hingga layar hitam total: buang dulu.
@@ -71,7 +72,7 @@ const Volume = {
       float h=sqrt(h2+.8);
       // 1/d^2 dikurangi 1/r^2 agar pendar habis mulus di tepi radius
       float s=(atan((t1+b)/h)-atan((t0+b)/h))/h-(t1-t0)/(r2+.8);
-      c+=lightColor[i]*max(s,0.);
+      c+=lightColor[i]*max(s,0.)*glow;
     }
     gl_FragColor=vec4(c,1.);
   }`
@@ -109,7 +110,9 @@ export function createFX(renderer, scene, camera) {
     // Di komputer resolusinya naik: efek berat dimatikan kecuali di preset Tinggi
     const effects = !sharp || preset.sharpEffects;
     bloom.enabled = preset.bloom && effects;
-    volume.enabled = preset.volume && effects && indoor;
+    // pass ini juga membuang NaN/Inf, jadi wajib aktif selama bloom aktif (juga di koridor)
+    volume.enabled = bloom.enabled || (preset.volume && effects && indoor);
+    volume.uniforms.glow.value = preset.volume && indoor ? 1 : 0;
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(ratio);
