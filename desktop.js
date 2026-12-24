@@ -17,6 +17,7 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked, aler
   };
   const tasks = [['Selesaikan Laporan_Q4', false], ['Cek CCTV kalau ada suara', false], ['Tidur sebelum jam 2', false]];
   let order = ['doc'], drag = null, mx = -1, my = -1, holding = false;
+  const cursor = { x: W / 2, y: H / 2 };   // mouse virtual: tetap di tempat terakhir
   const front = () => order[order.length - 1];
   const sizes = APPS.map(() => ICON);
   let last = performance.now();
@@ -52,6 +53,7 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked, aler
   }
 
   function down(x, y) {
+    move(x, y);   // ketukan HP memindahkan kursor ke jari
     const dock = dockLayout().findIndex(r => inside(x, y, r.x, r.y, r.s, r.s));
     if (dock >= 0) return open(APPS[dock].id);
     for (let i = order.length - 1; i >= 0; i--) {
@@ -69,7 +71,7 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked, aler
     }
   }
   function move(x, y) {
-    mx = x; my = y;
+    mx = cursor.x = x; my = cursor.y = y;
     if (!drag) return;
     drag.w.x = Math.max(0, Math.min(W - drag.w.w, x - drag.dx));
     drag.w.y = Math.max(BAR, Math.min(H - 100, y - drag.dy));
@@ -136,5 +138,5 @@ export function createDesktop(g, { progress, onCamOpen, onCamClose, locked, aler
     drawDock();   // dock selalu di atas jendela
   }
 
-  return { draw, down, move, up, leave, open, close, get front() { return front(); }, get holding() { return holding && front() === 'doc'; } };
+  return { cursor, draw, down, move, up, leave, open, close, get front() { return front(); }, get holding() { return holding && front() === 'doc'; } };
 }

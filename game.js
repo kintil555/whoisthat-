@@ -119,11 +119,15 @@ const g = ui.getContext('2d');
 const uiTex = new THREE.CanvasTexture(ui);
 uiTex.magFilter = THREE.NearestFilter;
 uiTex.colorSpace = THREE.SRGBColorSpace;
+const cursorTex = new THREE.TextureLoader().load('mouse.png');
+cursorTex.magFilter = THREE.NearestFilter;
+cursorTex.colorSpace = THREE.SRGBColorSpace;
 const screenMat = new THREE.ShaderMaterial({
-  uniforms: { snapGrid: snap, map: { value: uiTex }, feed: { value: feed.texture }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 } },
+  uniforms: { snapGrid: snap, map: { value: uiTex }, feed: { value: feed.texture }, t: { value: 0 }, noise: { value: 0 }, cam: { value: 0 },
+    cursor: { value: cursorTex }, mouse: { value: new THREE.Vector2(ui.width / 2, ui.height / 2) } },
   vertexShader: `uniform vec2 snapGrid;varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   ${SNAP_GLSL}}`,
-  fragmentShader: `uniform sampler2D map,feed;uniform float t,noise,cam;varying vec2 v;
+  fragmentShader: `uniform sampler2D map,feed,cursor;uniform vec2 mouse;uniform float t,noise,cam;varying vec2 v;
   float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
   void main(){
     vec2 p=v; p.x+=noise*(h(vec2(floor(v.y*40.),t))-.5)*.15;
@@ -136,6 +140,9 @@ const screenMat = new THREE.ShaderMaterial({
       c=mix(c,vec3(h(v*3.+fract(t))),noise);
       if(length((q-vec2(.04,.94))*vec2(1.6,1.))<.018&&mod(t,1.)<.6) c=vec3(1.,0.,0.);
     }
+    // mouse virtual di atas desktop dan feed; (9,7) = ujung panah di mouse.png
+    vec2 m=(vec2(v.x,1.-v.y)*vec2(960.,600.)-mouse+vec2(9.,7.))/32.;
+    if(m==clamp(m,0.,1.)){ vec4 a=texture2D(cursor,vec2(m.x,1.-m.y)); c=mix(c,a.rgb,a.a); }
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
     gl_FragColor.rgb*=.8;   // layar ikut tone mapping di akhir: jaga teks tetap terbaca
@@ -351,6 +358,7 @@ function update(dt, t) {
   screenMat.uniforms.noise.value = glitch;
   screenMat.uniforms.cam.value = watching ? 1 : 0;
   screenMat.uniforms.t.value = t;
+  screenMat.uniforms.mouse.value.copy(desktop.cursor);
 
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
   if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
@@ -420,7 +428,7 @@ addEventListener('pointermove', e => {
   if (paused) return;
   if (pc) {
     const hit = aim(e.clientX, e.clientY);
-    canvas.style.cursor = hit ? 'pointer' : '';
+    canvas.style.cursor = hit ? 'none' : '';   // di atas layar, diganti mouse virtual
     if (hit) desktop.move(...toDesktop(hit));
     else desktop.leave();
     return;

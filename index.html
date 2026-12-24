@@ -27,6 +27,7 @@ body.touch #sub.done::after{content:"Ketuk ▼"}
 body.touch #bar{left:auto;right:calc(16px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));transform:none;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 180px)}
 #bar button{white-space:nowrap}
 /* PC: hanya petunjuk tombol keyboard, tidak bisa diklik. Mode sentuh: tombol biasa */
+body:not(.touch) #pause,body:not(.touch) #full{display:none}
 body:not(.touch) #bar{pointer-events:none;white-space:nowrap}
 body:not(.touch) #bar button{border:0;background:none;padding:4px 10px;font-size:13px;opacity:.75;cursor:default}
 @media (max-width:480px){#bar button{padding:12px 10px;font-size:13px;letter-spacing:0}}
