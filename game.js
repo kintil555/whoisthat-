@@ -258,7 +258,7 @@ const leave = await createLeave({
   knock: (n, vol) => knock(n, vol),
   fadeEl: $('fade'),
   enterOutside(outside) {
-    outside.add(friend);
+    outside.add(friend, camera);   // kamera harus anak scene yang dirender, kalau tidak matrixWorld-nya beku
     fx.setScene(outside);
   },
   done() { setState('end'); }
