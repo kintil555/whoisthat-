@@ -296,6 +296,7 @@ function enterPC() {
 }
 function leavePC() {
   if (!pc) return;
+  padEnd(false);
   desktop.close('cam');
   desktop.up();
   pc = false; working = false;
@@ -402,8 +403,37 @@ document.addEventListener('pointerlockchange', () => {
   lockHint();
 });
 let drag = null, tap = null, dragId = null;
+// HP di komputer: seluruh layar jadi touchpad. Geser = gerakkan kursor, ketuk = klik,
+// tahan diam lalu geser = tekan dan seret
+let pad = null;
+const PAD_SPEED = 1.4, SLOP = 10, HOLD_MS = 350;
+function padStart(e) {
+  if (pad || zoom <= 0.9) return;
+  pad = { id: e.pointerId, x: e.clientX, y: e.clientY, last: [e.clientX, e.clientY], far: 0, held: false };
+  pad.timer = setTimeout(() => {
+    if (pad.far >= SLOP) return;
+    pad.held = true;
+    desktop.down(desktop.cursor.x, desktop.cursor.y); buttons();
+  }, HOLD_MS);
+}
+function padMove(e) {
+  if (!pad || e.pointerId !== pad.id) return;
+  pad.far = Math.max(pad.far, Math.hypot(e.clientX - pad.x, e.clientY - pad.y));
+  const k = PAD_SPEED * ui.width / innerWidth, clamp = THREE.MathUtils.clamp;
+  desktop.move(clamp(desktop.cursor.x + (e.clientX - pad.last[0]) * k, 0, ui.width - 1),
+    clamp(desktop.cursor.y + (e.clientY - pad.last[1]) * k, 0, ui.height - 1));
+  pad.last = [e.clientX, e.clientY];
+}
+function padEnd(click) {
+  if (!pad) return;
+  clearTimeout(pad.timer);
+  if (click && !pad.held && pad.far < SLOP) { desktop.down(desktop.cursor.x, desktop.cursor.y); buttons(); }
+  pad = null;
+  desktop.up();
+}
 canvas.addEventListener('pointerdown', e => {
   if (pc) {
+    if (e.pointerType !== 'mouse') return padStart(e);
     const hit = e.button === 0 && zoom > 0.9 && aim(e.clientX, e.clientY);
     if (hit) { desktop.down(...toDesktop(hit)); buttons(); }
     return;
@@ -416,17 +446,20 @@ canvas.addEventListener('pointerdown', e => {
   else if (state !== 'intro') lockCursor();
 });
 addEventListener('pointerup', e => {
+  if (pad && e.pointerId === pad.id) return padEnd(pc);
   if (e.pointerType !== 'mouse' && (e.target === $('joystick') || $('joystick').contains(e.target))) return;
   if (drag && e.pointerType !== 'mouse' && e.pointerId !== dragId) { keys.delete('KeyW'); working = false; desktop.up(); return; }
   if (tap && Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 10 && seated && aim(e.clientX, e.clientY)) enterPC();
   keys.delete('KeyW'); drag = tap = null; working = false; desktop.up();
 });
 addEventListener('pointercancel', e => {
+  if (pad && e.pointerId === pad.id) return padEnd(false);
   if (drag && e.pointerId !== dragId) return;
   keys.delete('KeyW'); drag = tap = null; working = false; desktop.up(); });
 addEventListener('pointermove', e => {
   if (paused) return;
   if (pc) {
+    if (e.pointerType !== 'mouse') return padMove(e);
     const hit = aim(e.clientX, e.clientY);
     canvas.style.cursor = hit ? 'none' : '';   // di atas layar, diganti mouse virtual
     if (hit) desktop.move(...toDesktop(hit));
@@ -464,7 +497,7 @@ const playing = () => $('ov').hidden && state !== 'intro' && state !== 'end';
 function pause() {
   if (paused || !playing()) return;
   paused = true;
-  keys.clear(); working = false; drag = tap = null; desktop.up();
+  keys.clear(); working = false; drag = tap = null; padEnd(false); desktop.up();
   showStick(false);
   ac?.suspend();   // suara terjadwal (ketukan dll.) ikut berhenti
   document.exitPointerLock?.();
