@@ -35,7 +35,7 @@ light(0x8899bb, 14, V(24, 17, -15), 45);      // ruang luar (terlihat CCTV)
 // Kamera pemain (duduk di kursi)
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 300);
 scene.add(camera);   // supaya benda di tangan (anak kamera) ikut dirender
-const SEAT = V(12.3, 7.4, -34.8);
+const SEAT = V(12.3, 7.03, -34.8);
 const SCREEN_VIEW = V(12.25, 5, -31.6);
 let yaw = Math.PI, pitch = -0.28, zoom = 0;
 let pc = false, hover = false, screen = null;
