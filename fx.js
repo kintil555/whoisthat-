@@ -29,7 +29,6 @@ const Grade = {
       +band*(.018+(NOISE(vec2(line,step_+3.))-.5)*.02)+head*(.04+(NOISE(vec2(line,step_+7.))-.5)*.05));
     u+=dizzy*vec2(sin(v.y*7.+t*2.1),cos(v.x*6.+t*1.7))*.008;           // bergelombang
     vec2 o=d*r*(.008+fear*.05)+vec2(glitch*.006,0.);
-    vec2 o=d*r*(.008+fear*.05)+vec2(glitch*.018,0.);                       // aberasi kromatik di tepi
     vec3 c=vec3(texture2D(tDiffuse,u+o).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u-o).b);
     vec2 g=dizzy*vec2(cos(t*1.9),sin(t*1.3))*.025;                    // pandangan ganda
     c=mix(c,(texture2D(tDiffuse,u+g).rgb+texture2D(tDiffuse,u-g).rgb)*.5,min(dizzy,1.)*.6);
