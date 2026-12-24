@@ -53,7 +53,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     phase = 'scare'; t = 0; beat = 1.2;
     look.yaw = Math.PI; look.pitch = 0;
     pos.copy(DOLLY_FROM);
-    tone(220, 1.6, 0.15, 0, 'sawtooth');   // derit panjang
+    playSound(audio(), 'door');
   }
 
   function scare(dt, passed) {

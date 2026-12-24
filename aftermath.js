@@ -45,7 +45,7 @@ export function createAftermath({ scene, friend, door, pos, tone, audio, say, ta
       look.yaw = yaw;
       look.pitch = pitch;
       doorTarget = OPEN_ANGLE;
-      tone(220, 1.6, 0.15, 0, 'sawtooth');   // derit
+      playSound(audio(), 'door');
       say();
       next('opening');
     } else {

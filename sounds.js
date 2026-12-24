@@ -1,6 +1,7 @@
 // Semua rekaman diunduh & di-decode saat game dimuat, supaya bunyinya tidak pernah telat.
 // from: detik awal pemutaran. peek.mp3 baru menghentak di detik 4,56, jadi bagian pelan di depannya dilewati.
 const CLIPS = {
+  door: { file: 'door_open.mp3', from: 0 },
   jumpscare: { file: 'jumpscare.mp3', from: 0 },
   peek: { file: 'peek.mp3', from: 4.55 }
 };
