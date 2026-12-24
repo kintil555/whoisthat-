@@ -1,5 +1,12 @@
-// Menu utama: judul retak digambar di canvas, panel cara main, pilihan grafik.
+// Menu utama & jeda: judul retak digambar di canvas, panel cara main, pengaturan.
 const $ = id => document.getElementById(id);
+
+// pixel/sharp: tinggi render biasa / saat di komputer; feed: ukuran render CCTV
+export const PRESETS = {
+  low: { pixel: 240, sharp: 480, bloom: false, volume: false, sharpEffects: false, dust: false, feed: [384, 240], feedFps: 10, uiFps: 20, pcFps: 30 },
+  medium: { pixel: 300, sharp: 600, bloom: false, volume: true, sharpEffects: false, dust: true, feed: [480, 300], feedFps: 15, uiFps: 30, pcFps: 30 },
+  high: { pixel: 300, sharp: 720, bloom: true, volume: true, sharpEffects: true, dust: true, feed: [672, 420], feedFps: 20, uiFps: 30, pcFps: 0 }
+};
 
 function random(seed) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -31,25 +38,64 @@ export function crackedTitle(canvas, text) {
   g.globalCompositeOperation = 'source-over';
 }
 
-export function initMenu(onQuality) {
+function load(touch) {
+  const settings = { fov: 65, sens: 1, quality: touch ? 'medium' : 'high' };
+  try {
+    const fov = Number(localStorage.getItem('fov')), sens = Number(localStorage.getItem('sens'));
+    const quality = localStorage.getItem('quality');
+    if (fov >= 50 && fov <= 90) settings.fov = fov;
+    if (sens >= 0.2 && sens <= 3) settings.sens = sens;
+    if (Object.hasOwn(PRESETS, quality)) settings.quality = quality;
+  } catch {}   // penyimpanan diblokir: pakai bawaan
+  return settings;
+}
+
+export function initMenu({ touch, onChange, onResume }) {
   const title = $('title');
   crackedTitle(title, 'LEMBUR');
   document.fonts.load('900 150px Cinzel').then(() => crackedTitle(title, 'LEMBUR')).catch(() => {});
-  let high = true;
-  try { high = localStorage.getItem('quality') !== 'low'; } catch {}
-  const apply = () => {
-    $('quality').textContent = `Grafik: ${high ? 'Tinggi' : 'Rendah'}`;
-    onQuality(high);
+
+  const settings = load(touch);
+  const label = () => {
+    $('fovValue').textContent = `${settings.fov}\u00b0`;
+    $('sensValue').textContent = `${settings.sens.toFixed(1)}x`;
   };
-  $('quality').addEventListener('click', () => {
-    high = !high;
-    try { localStorage.setItem('quality', high ? 'high' : 'low'); } catch {}
-    apply();
-  });
+  for (const key of ['fov', 'sens', 'quality']) {
+    const input = $(key);
+    input.value = settings[key];
+    input.addEventListener('input', () => {
+      settings[key] = key === 'quality' ? input.value : Number(input.value);
+      try { localStorage.setItem(key, input.value); } catch {}
+      label();
+      onChange({ ...settings });
+    });
+  }
+
+  let from = 'title';   // tujuan tombol Kembali
+  const show = view => {
+    $('menuTitle').textContent = view === 'pause' ? 'Jeda' : 'Pengaturan';
+    $('pauseNav').hidden = view !== 'pause';
+    $('settings').hidden = view !== 'settings';
+  };
+  const open = view => {
+    from = view === 'pause' ? 'pause' : 'title';
+    show(view);
+    $('menu').hidden = false;
+  };
+  const close = () => { $('menu').hidden = true; };
+
+  $('options').addEventListener('click', e => { e.currentTarget.blur(); open('settings'); });
+  $('pauseOptions').addEventListener('click', () => show('settings'));
+  $('back').addEventListener('click', e => { e.currentTarget.blur(); from === 'pause' ? show('pause') : close(); });
+  $('resume').addEventListener('click', e => { e.currentTarget.blur(); onResume(); });
+  $('quit').addEventListener('click', () => location.reload());
   $('help').addEventListener('click', () => {
-    const open = $('how').hidden;
-    $('how').hidden = !open;
-    $('help').setAttribute('aria-expanded', open);
+    const openHelp = $('how').hidden;
+    $('how').hidden = !openHelp;
+    $('help').setAttribute('aria-expanded', openHelp);
   });
-  apply();
+
+  label();
+  onChange({ ...settings });
+  return { open, close };
 }

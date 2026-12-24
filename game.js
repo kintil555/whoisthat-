@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 import { loadLightmap, probe } from './lightmap.js';
 import { createFX, createAtmosphere, OVERSCAN } from './fx.js';
-import { initMenu } from './menu.js';
+import { initMenu, PRESETS } from './menu.js';
 import { createDesktop } from './desktop.js';
 import { createFriend } from './friend.js';
 import { createVisit } from './visit.js';
@@ -92,7 +92,9 @@ const cctv = new THREE.PerspectiveCamera(70, 16 / 10, 1.5, 200);
 cctv.position.set(35, 19.5, -10.8);
 cctv.lookAt(24, 3, -25);
 cctv.updateMatrixWorld();
-const feed = new THREE.WebGLRenderTarget(960, 600, { samples: 2 });
+const feed = new THREE.WebGLRenderTarget(480, 300);
+let feedTimer = 0, uiTimer = 0, frameTimer = 0;   // jeda update CCTV, desktop, dan frame saat di komputer
+let paused = false, redraw = false;
 
 // Layar iMac: aplikasi kerja (canvas) atau feed CCTV
 const ui = document.createElement('canvas');
@@ -245,6 +247,7 @@ function buttons() {
   $('cam').hidden = !pc || watching || over;
   $('leave').hidden = !pc || over;
   $('cross').hidden = pc || over;
+  if (state === 'end') $('pause').hidden = true;
   document.body.classList.toggle('pc', pc);
 }
 const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2' || state === 'work3');
@@ -254,14 +257,14 @@ const desktop = createDesktop(g, {
   progress: () => progress,
   locked: () => state === 'end',
   alert: () => state === 'knock1' || state === 'knock2',
-  onCamOpen() { watching = true; watched = 0; say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); buttons(); },
+  onCamOpen() { feedTimer = 0; watching = true; watched = 0; say('CAM 01 — depan pintu kamar.'); tone(900, 0.08, 0.1); buttons(); },
   onCamClose() { watching = false; if (state === 'knock1' && watched >= 4) setState('work2');
     else if (state === 'knock2' && watched >= 4) setState('door');
     buttons(); }   // tujuan: benar-benar memeriksa
 });
 function enterPC() {
   if (pc || !seated || state === 'intro' || state === 'end') return;
-  pc = true; hover = false; working = false;
+  pc = true; hover = false; working = false; uiTimer = 0;
   keys.clear();
   document.exitPointerLock?.();
   fx.setSharp(true);
@@ -362,11 +365,15 @@ function lockHint() {
 onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
   if (pc) return;
-  yaw -= dx * 0.0025;
-  pitch = THREE.MathUtils.clamp(pitch - dy * 0.0025, -0.8, 0.8);
+  const speed = 0.0025 * settings.sens;
+  yaw -= dx * speed;
+  pitch = THREE.MathUtils.clamp(pitch - dy * speed, -0.8, 0.8);
 }
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) { keys.clear(); working = false; }
+  if (!locked()) {
+    keys.clear(); working = false;
+    if (!pc && !touch) pause();   // Esc melepas kursor: buka menu jeda
+  }
   lockHint();
 });
 let drag = null, tap = null, dragId = null;
@@ -393,6 +400,7 @@ addEventListener('pointercancel', e => {
   if (drag && e.pointerId !== dragId) return;
   keys.delete('KeyW'); drag = tap = null; working = false; desktop.up(); });
 addEventListener('pointermove', e => {
+  if (paused) return;
   if (pc) {
     const hit = aim(e.clientX, e.clientY);
     canvas.style.cursor = hit ? 'pointer' : '';
@@ -412,6 +420,8 @@ $('sit').addEventListener('click', e => { e.currentTarget.blur(); toggleSit(); }
 $('cam').addEventListener('click', e => { e.currentTarget.blur(); desktop.open('cam'); });
 $('leave').addEventListener('click', e => { e.currentTarget.blur(); leavePC(); });
 addEventListener('keydown', e => {
+  if (paused) { if (e.code === 'KeyP' && !e.repeat) resume(); return; }   // panah tetap bisa menggeser slider
+  if (!e.repeat && (e.code === 'KeyP' || (e.code === 'Escape' && !pc))) return pause();
   keys.add(e.code);
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.code === 'KeyE' && !e.repeat) pc ? leavePC() : toggleSit();
@@ -425,20 +435,75 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') working = false; });
 addEventListener('blur', () => { keys.clear(); working = false; });
-addEventListener('resize', () => {
+const playing = () => $('ov').hidden && state !== 'intro' && state !== 'end';
+function pause() {
+  if (paused || !playing()) return;
+  paused = true;
+  keys.clear(); working = false; drag = tap = null; desktop.up();
+  showStick(false);
+  ac?.suspend();   // suara terjadwal (ketukan dll.) ikut berhenti
+  document.exitPointerLock?.();
+  menu.open('pause');
+}
+function resume() {
+  if (!paused) return;
+  paused = false;
+  menu.close();
+  ac?.resume();
+  buttons();
+  if (!pc) lockCursor();
+  lockHint();
+}
+$('pause').addEventListener('click', e => { e.currentTarget.blur(); pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+function resize() {
   camera.aspect = innerWidth / innerHeight;
   // Render sedikit lebih lebar dari layar agar bloom lampu di tepi tidak hilang (dipotong di fx.js)
-  const fov = camera.aspect < 1 ? 85 : 65;
+  const fov = camera.aspect < 1 ? settings.fov + 20 : settings.fov;
   camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * OVERSCAN));
   snap.value.set(110 * Math.max(1, camera.aspect), 110 * Math.max(1, 1 / camera.aspect)).multiplyScalar(OVERSCAN);
   camera.updateProjectionMatrix();
   fitScreen();
   fx.resize();
-});
+  redraw = true;
+}
+addEventListener('resize', resize);
 const fx = createFX(renderer, scene, camera);
 const air = createAtmosphere(scene);
-initMenu(high => { fx.setQuality(high); air.group.visible = high; });
-dispatchEvent(new Event('resize'));
+let settings, quality;
+const menu = initMenu({
+  touch,
+  onResume: () => resume(),
+  onChange(next) {
+    settings = next;
+    if (quality !== next.quality) {
+      quality = next.quality;
+      const preset = PRESETS[quality];
+      fx.setQuality(preset);
+      air.group.visible = preset.dust;
+      feed.setSize(...preset.feed);
+      feedTimer = uiTimer = 0;
+    }
+    resize();
+  }
+});
+
+// Layar komputer hanya diperbarui bila memang terlihat
+const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
+function screenInView() {
+  if (pc) return true;
+  camera.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  return frustum.intersectsObject(screen);
+}
+function renderFeed() {
+  screen.visible = false;
+  renderer.setRenderTarget(feed);
+  renderer.render(scene, cctv);
+  renderer.setRenderTarget(null);
+  screen.visible = true;
+}
 
 // Muat rumah
 new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf => {
@@ -507,16 +572,26 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     if (b.min.x > 22 && b.max.x < 26.7 && b.min.z > -27.3 && b.max.z < -26.3 && b.max.y < 11) leaf.push(o);
   });
   leaf.forEach(o => door.attach(o));
-  air.group.visible = fx.high;
+  air.group.visible = PRESETS[quality].dust;
   jitter(scene);   // setelah bake: material hasil clone ikut dipasang
+  renderFeed();    // pemanasan: tekstur & shader CCTV diunggah sekarang, bukan saat pertama dibuka
   window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
   const clock = new THREE.Clock();
   const exposure = renderer.toneMappingExposure;
+  let fear = 0;
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.1);
     const t = clock.elapsedTime;
+    if (paused) {   // hemat baterai: gambar ulang hanya bila pengaturan / ukuran berubah
+      if (redraw) {
+        redraw = false;
+        camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
+        fx.render(t, fear);
+      }
+      return;
+    }
     update(dt, t);
     air.update(t);
     // Lampu berkedip saat ada ketukan; di menu kamera bergoyang pelan
@@ -524,16 +599,29 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
     renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1) * visit.fx.dim * dinner.fx.dim;
     if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
-    desktop.draw();
-    uiTex.needsUpdate = true;
-    if (watching) {
-      screen.visible = false;
-      renderer.setRenderTarget(feed);
-      renderer.render(scene, cctv);
-      renderer.setRenderTarget(null);
-      screen.visible = true;
+    const preset = PRESETS[quality];
+    uiTimer -= dt;
+    feedTimer -= dt;
+    if ((uiTimer <= 0 || (watching && feedTimer <= 0)) && screenInView()) {
+      if (uiTimer <= 0) {   // unggah canvas ke GPU mahal: batasi, lebih jarang bila tidak dipakai
+        uiTimer = pc ? 1 / preset.uiFps : 0.2;
+        desktop.draw();
+        uiTex.needsUpdate = true;
+      }
+      if (watching && feedTimer <= 0) {
+        feedTimer = 1 / preset.feedFps;
+        renderFeed();
+      }
     }
-    fx.render(t, tense && state !== 'door' ? 0.4 : visit.fx.fear);
+    fear = tense && state !== 'door' ? 0.4 : visit.fx.fear;
+    // Di depan komputer gambar hampir diam: batasi frame agar HP tidak panas
+    frameTimer -= dt;
+    if (pc && zoom > 0.98 && preset.pcFps && !redraw) {
+      if (frameTimer > 0.004) return;
+      frameTimer = Math.max(0, frameTimer + 1 / preset.pcFps);
+    }
+    redraw = false;
+    fx.render(t, fear);
   });
 }, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
 () => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });
@@ -543,6 +631,7 @@ $('start').addEventListener('click', e => {
   ac = new AudioContext();
   if (touch) goFullscreen();
   $('ov').hidden = true;
+  $('pause').hidden = false;
   setState('work1');
   lockCursor();
   lockHint();

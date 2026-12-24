@@ -7,8 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 export const OVERSCAN = 1.25;  // margin di luar layar untuk bloom
-const PIXEL_HEIGHT = 300, SHARP_HEIGHT = 720;   // tajam saat memakai komputer
-//    // tinggi render internal; makin kecil makin kotak
+// Tinggi render internal diatur preset grafik (menu.js); makin kecil makin kotak.
 
 const Grade = {
   defines: { LEVELS: '12.0', OVERSCAN: OVERSCAN.toFixed(3) },
@@ -103,9 +102,13 @@ export function createFX(renderer, scene, camera) {
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   composer.addPass(grade);
-  let high = true, sharp = false;
+  let preset = { pixel: 300, sharp: 720, bloom: true, volume: true }, sharp = false;
   const resize = () => {
-    const ratio = Math.min(1, (sharp ? SHARP_HEIGHT : PIXEL_HEIGHT) / Math.min(innerWidth, innerHeight));
+    const ratio = Math.min(1, (sharp ? preset.sharp : preset.pixel) / Math.min(innerWidth, innerHeight));
+    // Di komputer resolusinya naik: efek berat dimatikan kecuali di preset Tinggi
+    const effects = !sharp || preset.sharpEffects;
+    bloom.enabled = preset.bloom && effects;
+    volume.enabled = preset.volume && effects;
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(ratio);
@@ -114,8 +117,7 @@ export function createFX(renderer, scene, camera) {
   return {
     resize,
     setSharp(value) { sharp = value; resize(); },
-    get high() { return high; },
-    setQuality(value) { high = value; bloom.enabled = volume.enabled = value; resize(); },
+    setQuality(value) { preset = value; resize(); },
     render(t, fear) {
       grade.uniforms.t.value = t;
       grade.uniforms.fear.value = fear;
