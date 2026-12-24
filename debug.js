@@ -3,7 +3,7 @@
 const STATES = {
   work1: 'Mulai kerja', knock1: 'Ketukan 1', work2: 'Kerja lagi', knock2: 'Ketukan 2',
   door: 'Cek pintu', visit: 'Raka datang', eat: 'Makan pizza (siap)', dinner: 'Adegan makan',
-  check: 'Ketukan saat makan (buka pintu)'
+  check: 'Ketukan saat makan (buka pintu)', leave: 'Keluar ke apartemen'
 };
 
 export function initDebug() {

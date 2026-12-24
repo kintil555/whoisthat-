@@ -96,19 +96,20 @@ export function createFX(renderer, scene, camera) {
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.4, 0.9);
   const grade = new ShaderPass(Grade);
-  composer.addPass(new RenderPass(scene, camera));
+  const main = new RenderPass(scene, camera);
+  composer.addPass(main);
   const volume = new VolumePass(camera);
   composer.addPass(volume);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   composer.addPass(grade);
-  let preset = { pixel: 300, sharp: 720, bloom: true, volume: true }, sharp = false;
+  let preset = { pixel: 300, sharp: 720, bloom: true, volume: true }, sharp = false, indoor = true;
   const resize = () => {
     const ratio = Math.min(1, (sharp ? preset.sharp : preset.pixel) / Math.min(innerWidth, innerHeight));
     // Di komputer resolusinya naik: efek berat dimatikan kecuali di preset Tinggi
     const effects = !sharp || preset.sharpEffects;
     bloom.enabled = preset.bloom && effects;
-    volume.enabled = preset.volume && effects;
+    volume.enabled = preset.volume && effects && indoor;
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(ratio);
@@ -116,6 +117,8 @@ export function createFX(renderer, scene, camera) {
   };
   return {
     resize,
+    // pindah lokasi: volumetrik hanya berlaku untuk lampu kamar
+    setScene(next) { main.scene = next; indoor = false; resize(); },
     setSharp(value) { sharp = value; resize(); },
     setQuality(value) { preset = value; resize(); },
     render(t, fear) {

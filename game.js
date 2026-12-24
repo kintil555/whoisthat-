@@ -11,6 +11,7 @@ import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
 import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
 import { createAftermath } from './aftermath.js';
+import { createLeave } from './leave.js';
 import { loadSounds, playSound } from './sounds.js';
 import { initDebug } from './debug.js';   // DEBUG
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
@@ -76,7 +77,7 @@ const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
-  if (move || state === 'visit' || state === 'dinner') return;
+  if (move || state === 'visit' || state === 'dinner' || state === 'leave') return;
   if (state === 'check') { if (!pc) aftermath.interact(yaw, pitch); buttons(); return; }
   if (state === 'eat' && !pc && nearPizza()) return startDinner();
   if (state === 'door' && !pc && nearDoor()) return openDoor();
@@ -118,7 +119,7 @@ function sway(dt) {
   lastEye.copy(eye);
   lastYaw = yaw;
   // Hanya saat berjalan sendiri atau digerakkan cutscene; tidak saat duduk / transisi / di komputer
-  const free = !move && !pc && (!seated || state === 'visit' || state === 'dinner');
+  const free = !move && !pc && (!seated || state === 'visit' || state === 'dinner' || state === 'leave');
   const distance = free && dt > 0 ? Math.hypot(dx, dz) : 0;
   const speed = dt > 0 ? Math.min(1, distance / (SPEED * dt)) : 0;
   const lastStep = Math.floor(bobPhase / Math.PI);
@@ -242,6 +243,21 @@ const aftermath = createAftermath({
   audio: () => ac,
   say: (...text) => say(...text),
   talking: () => talking(),
+  done() { setState('leave'); leave.start(); }
+});
+
+// Keluar kamar ke apartemen (leave.js)
+const leave = await createLeave({
+  friend, door, pos,
+  audio: () => ac,
+  say: (...text) => say(...text),
+  talking: () => talking(),
+  knock: (n, vol) => knock(n, vol),
+  fadeEl: $('fade'),
+  enterOutside(outside) {
+    outside.add(friend);
+    fx.setScene(outside);
+  },
   done() { setState('end'); }
 });
 function startAftermath() {
@@ -322,10 +338,10 @@ function setState(s) {
 }
 function buttons() {
   const over = state === 'intro' || state === 'end';
-  const walking = !(seated || over || state === 'visit' || state === 'dinner');
+  const walking = !(seated || over || state === 'visit' || state === 'dinner' || state === 'leave');
   $('walk').hidden = touch || !walking;
   showStick(walking);
-  $('sit').hidden = over || state === 'visit' || state === 'dinner' || pc ||
+  $('sit').hidden = over || state === 'visit' || state === 'dinner' || state === 'leave' || pc ||
     !(seated || (state === 'check' ? aftermath.prompt() : nearChair()) || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
   $('sit').textContent = state === 'check' ? aftermath.prompt() : state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
@@ -426,6 +442,12 @@ function update(dt, t) {
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
   if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
   else if (state === 'dinner') ({ yaw, pitch } = dinner.update(dt));
+  else if (state === 'leave') {
+    const view = leave.update(dt);
+    ({ yaw, pitch } = view);
+    if (view.snap) { move = null; eye.copy(pos); lastEye.copy(eye); lastYaw = yaw; }
+    buttons();
+  }
   else if (!seated && !move) {
     const forced = state === 'check' ? aftermath.update(dt, yaw, pitch) : null;
     if (forced) ({ yaw, pitch } = forced);
@@ -462,7 +484,7 @@ function lockHint() {
 // ganti mouse <-> sentuh: tombol, joystick, dan petunjuk kursor ikut menyesuaikan
 onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
-  if (pc || move || (state === 'check' && aftermath.locked())) return;
+  if (pc || move || (state === 'check' && aftermath.locked()) || state === 'leave') return;
   const speed = 0.0025 * settings.sens;
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -0.8, 0.8);
@@ -738,7 +760,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     const preset = PRESETS[quality];
     uiTimer -= dt;
     feedTimer -= dt;
-    if ((uiTimer <= 0 || (watching && feedTimer <= 0)) && screenInView()) {
+    if (state !== 'leave' && state !== 'end' && (uiTimer <= 0 || (watching && feedTimer <= 0)) && screenInView()) {
       if (uiTimer <= 0) {   // unggah canvas ke GPU mahal: batasi, lebih jarang bila tidak dipakai
         uiTimer = pc ? 1 / preset.uiFps : 0.2;
         desktop.draw();
@@ -772,7 +794,7 @@ function jumpTo(target) {
     yaw = Math.PI; pitch = 0;
     setState('door');
     if (target === 'visit') openDoor();
-  } else if (['eat', 'dinner', 'check'].includes(target)) {
+  } else if (['eat', 'dinner', 'check', 'leave'].includes(target)) {
     friend.visible = pizza.visible = true;
     friend.sit();
     friend.position.set(10, -0.4, -48);   // sama dengan akhir adegan visit.js
@@ -784,6 +806,7 @@ function jumpTo(target) {
     setState('eat');
     if (target === 'dinner') startDinner();
     if (target === 'check') { eye.set(20.5, STAND_Y, -41.5); startAftermath(); }
+    if (target === 'leave') { setState('leave'); leave.start(); }
   } else setState(target);
   buttons();
 }
