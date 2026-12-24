@@ -232,11 +232,24 @@ function typeDialog(dt) {
   $('sub').classList.toggle('done', shown >= line.length);
 }
 
+// Prolog: narasi Jason (tanpa nama), satu halaman per baris
+const PROLOG = [
+  'Jakarta, 2020.',
+  'Pandemi tahun ini bikin aku susah beraktivitas.',
+  'Kukira pandemi ini nggak bakal menyebar secepat itu. Eh, ternyata sampai lockdown begini.',
+  'Aku tinggal sendirian di apartemen. Untungnya, ada teman kerja di lantai atas.',
+  'Hari ini, 20 November, aku disuruh kerja lembur buat bikin laporan.',
+  'Akhir-akhir ini, tetangga apartemenku bertingkah aneh, nggak seperti biasanya.',
+  'Pernah waktu bikin kopi, aku dengar suara kayak ritual dari kamar sebelah.',
+  'Kucing yang biasanya ada di depan pintu juga nggak pernah ke sini lagi.',
+  'Ah, mungkin itu cuma perasaanku saja karena kurang tidur.'
+];
+
 function setState(s) {
   state = s;
-  if (s === 'work1') say('Jason|Laporan_Q4 belum kelar juga.', 'Jason|Harus selesai sebelum pagi.');
-  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', 'Jason|…Dari luar kamar?', 'Jason|Padahal aku sendirian di rumah.'); }
-  if (s === 'work2') say('Jason|Tidak ada siapa-siapa. Mungkin cuma suara rumah.', 'Jason|Laporannya masih nunggu.');
+  if (s === 'work1') say(...PROLOG, 'Jason|Laporan_Q4 belum kelar juga.', 'Jason|Harus selesai sebelum pagi.');
+  if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', 'Jason|…Dari luar kamar?', 'Jason|Padahal aku sendirian di apartemen.'); }
+  if (s === 'work2') say('Jason|Tidak ada siapa-siapa. Mungkin cuma suara bangunan.', 'Jason|Laporannya masih nunggu.');
   if (s === 'knock2') { knock(5, 1); say('Jason|Ketukan lagi.', 'Jason|Lebih keras.'); }
   if (s === 'door') say('Jason|CCTV juga kosong.', 'Jason|Aku harus lihat pintunya langsung.');
   if (s === 'work3') say('Raka rebahan di kasur sambil main hp.', 'Raka|Santai, kelarin dulu kerjaanmu. Pizzanya aku jagain.', 'Jason|Oke. Tinggal dikit lagi.');
@@ -273,7 +286,8 @@ function buttons() {
   if (state === 'end') $('pause').hidden = true;
   document.body.classList.toggle('pc', pc);
 }
-const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2' || state === 'work3');
+// Selama prolog / dialog pembuka, laporan belum bisa diketik agar narasinya tidak terpotong
+const canWork = () => pc && desktop.front === 'doc' && !(state === 'work1' && talking()) && (state === 'work1' || state === 'work2' || state === 'work3');
 
 // Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
 const desktop = createDesktop(g, {
