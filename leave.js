@@ -17,6 +17,56 @@ const WALLS = [
   [-18.6, 6, 16.5, 21.5], [5.9, 10.9, 16.4, 75.9], [8.6, 68.9, 72.1, 77.2], [67, 72, 16.4, 75.9], [71.9, 96.5, 16.5, 21.5]
 ];
 
+// Cahaya hanya keluar dari bohlam yang terlihat: bohlam bawaan model, plus salinannya di depan pintu unit.
+// Semua bohlam bawaan tergabung dalam satu mesh, jadi dipisah per kelompok sumbu x.
+function addLamps(scene, model) {
+  model.updateMatrixWorld(true);
+  let bulbs;
+  model.traverse(o => { if (o.isMesh && /Light_Bulb/.test(o.name)) bulbs = o; });
+  if (!bulbs) return console.warn('Mesh bohlam tidak ditemukan di apart.glb');
+  const geometry = bulbs.geometry.index ? bulbs.geometry.toNonIndexed() : bulbs.geometry;
+  const { position, uv } = geometry.attributes, v = V(0, 0, 0);
+  const vertex = i => v.fromBufferAttribute(position, i).applyMatrix4(bulbs.matrixWorld);
+  const triangles = Array.from({ length: position.count / 3 }, (_, t) => ({ t, x: vertex(t * 3).x })).sort((a, b) => a.x - b.x);
+  const groups = [];
+  let last = -Infinity;
+  for (const triangle of triangles) {
+    if (triangle.x - last > 5) groups.push([]);
+    groups[groups.length - 1].push(triangle.t);
+    last = triangle.x;
+  }
+  const light = (x, z, power) => {
+    const lamp = new THREE.PointLight(0xffd2a0, power, 60, 1);
+    lamp.position.set(x, 21, z);
+    scene.add(lamp);
+  };
+  // satu bohlam sebagai cetakan, titik asalnya di tengah bohlam
+  const points = [], uvs = [];
+  for (const t of groups[0]) for (let k = 0; k < 3; k++) {
+    points.push(...vertex(t * 3 + k).toArray());
+    if (uv) uvs.push(uv.getX(t * 3 + k), uv.getY(t * 3 + k));
+  }
+  const bulb = new THREE.BufferGeometry();
+  bulb.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  if (uv) bulb.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  bulb.computeVertexNormals();
+  bulb.computeBoundingBox();
+  const center = bulb.boundingBox.getCenter(V(0, 0, 0));
+  for (const group of groups) {
+    const box = new THREE.Box3();
+    for (const t of group) for (let k = 0; k < 3; k++) box.expandByPoint(vertex(t * 3 + k));
+    const at = box.getCenter(V(0, 0, 0));
+    light(at.x, at.z, 30);
+  }
+  bulb.translate(-center.x, -center.y, -center.z);
+  for (const x of [41.5, NEIGHBOR_DOOR.x]) {   // depan unit Jason dan tetangga
+    const extra = new THREE.Mesh(bulb, bulbs.material);
+    extra.position.set(x, center.y, 68);
+    scene.add(extra);
+    light(x, 68, 22);
+  }
+}
+
 // koridor apartemen: scene terpisah supaya lampu dan benda kamar tidak ikut
 async function loadOutside() {
   const scene = new THREE.Scene();
@@ -26,22 +76,7 @@ async function loadOutside() {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('apart.glb');
   await retroTextures(gltf.scene).catch(e => console.warn('Tekstur retro dilewati:', e));
   scene.add(gltf.scene);
-  // tiap sumber cahaya punya lampu plafon yang terlihat, menempel di plafon model
-  scene.updateMatrixWorld(true);
-  const up = new THREE.Raycaster();
-  const glass = new THREE.MeshBasicMaterial({ color: 0xffe2b8, toneMapped: false });
-  const frame = new THREE.MeshBasicMaterial({ color: 0x17130f });
-  for (const [x, z, power] of [[-79, 0, 30], [-25, 0, 30], [30, 0, 30], [84, 0, 30], [-49, 50, 22], [41, 50, 22]]) {
-    up.set(V(x, FLOOR + EYE, z), V(0, 1, 0));
-    const ceiling = up.intersectObject(gltf.scene)[0]?.point.y ?? 24;
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 2), glass);
-    panel.position.set(x, ceiling - 0.55, z);
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.45, 2.6), frame);
-    housing.position.set(x, ceiling - 0.22, z);
-    const lamp = new THREE.PointLight(0xffd2a0, power, 60, 1);
-    lamp.position.set(x, ceiling - 4, z);
-    scene.add(panel, housing, lamp);
-  }
+  addLamps(scene, gltf.scene);
   jitter(scene);
   return scene;
 }
