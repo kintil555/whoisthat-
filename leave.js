@@ -23,14 +23,25 @@ async function loadOutside() {
   scene.background = new THREE.Color(0x020204);
   scene.fog = new THREE.Fog(0x020204, 40, 170);
   scene.add(new THREE.HemisphereLight(0x6a7ca8, 0x1a120c, 0.9));
-  for (const [x, z, power] of [[-79, 0, 30], [-25, 0, 30], [30, 0, 30], [84, 0, 30], [-49, 50, 22], [41, 50, 22]]) {
-    const lamp = new THREE.PointLight(0xffd2a0, power, 60, 1);
-    lamp.position.set(x, 20, z);
-    scene.add(lamp);
-  }
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('apart.glb');
   await retroTextures(gltf.scene).catch(e => console.warn('Tekstur retro dilewati:', e));
   scene.add(gltf.scene);
+  // tiap sumber cahaya punya lampu plafon yang terlihat, menempel di plafon model
+  scene.updateMatrixWorld(true);
+  const up = new THREE.Raycaster();
+  const glass = new THREE.MeshBasicMaterial({ color: 0xffe2b8, toneMapped: false });
+  const frame = new THREE.MeshBasicMaterial({ color: 0x17130f });
+  for (const [x, z, power] of [[-79, 0, 30], [-25, 0, 30], [30, 0, 30], [84, 0, 30], [-49, 50, 22], [41, 50, 22]]) {
+    up.set(V(x, FLOOR + EYE, z), V(0, 1, 0));
+    const ceiling = up.intersectObject(gltf.scene)[0]?.point.y ?? 24;
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 2), glass);
+    panel.position.set(x, ceiling - 0.55, z);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.45, 2.6), frame);
+    housing.position.set(x, ceiling - 0.22, z);
+    const lamp = new THREE.PointLight(0xffd2a0, power, 60, 1);
+    lamp.position.set(x, ceiling - 4, z);
+    scene.add(panel, housing, lamp);
+  }
   jitter(scene);
   return scene;
 }
