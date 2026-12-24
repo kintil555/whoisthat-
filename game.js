@@ -479,7 +479,7 @@ function update(dt, t) {
     buttons();
   }
   else if (state === 'leave') {
-    const view = leave.update(dt);
+    const view = leave.update(dt, yaw, pitch);
     if (view) {   // pindah lokasi: kamera langsung menghadap arah baru, sesudahnya bebas
       ({ yaw, pitch } = view);
       move = null; eye.copy(pos); lastEye.copy(eye); lastYaw = yaw;

@@ -316,7 +316,6 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
     crumbs.length = 0;
     startSound();
     tone(45, 0.7, 0.9);   // jatuh berdebum
-    playSound(audio(), 'vhs');
     // Raka tengkurap melintang di depan Jason
     const dx = side[0], dz = side[1], len = Math.hypot(dx, dz) || 1;
     lie.set(spawn.x + dx, 0, spawn.z + dz);

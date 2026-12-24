@@ -9,7 +9,7 @@ import { retroTextures } from './retro.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const OPEN_ANGLE = -1.75, FADE = 1.2, FLOOR = 1, EYE = 9;
 const NEIGHBOR_DOOR = V(-49, 8, 72.6);
-const FALL = 3.2;   // lama jatuh saat no clip
+const FALL = 1.4;   // lama jatuh saat no clip
 const RADIUS = 0.8, REACH = 11;
 // tembok koridor apart.glb: [minX, maxX, minZ, maxZ]
 const BOUNDS = [-106, 94, -25, 72];
@@ -83,7 +83,7 @@ async function loadOutside() {
 
 export async function createLeave({ friend, door, pos, roomFree, audio, say, talking, knock, fadeEl, enterOutside, ready, done }) {
   const outside = await loadOutside();
-  let script = null, swing = 0, dt = 0, snap = null;
+  let aim = { yaw: 0, pitch: 0 }, script = null, swing = 0, dt = 0, snap = null;
   const fx = { lens: 1, shake: 0, fear: 0 };
   // pintu tetangga: daun pintunya punya engsel sendiri, di baliknya gelap total
   const neighborLeaf = outside.getObjectByName('Animated_Interior_Door001')?.children.find(o => /^Door\d*$/.test(o.name));
@@ -167,46 +167,41 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     baseGlow.forEach(([m, base]) => { m.emissiveIntensity = base * level; });
   };
 
-  // 1) lampu kedip-kedip, makin cepat
+  // 1) lampu kedip sambil pandangan turun ke lantai; distorsi tipis muncul (suara sekali saja)
   function* flicker() {
     const LEVELS = [1, .15, 1, 1, .1, .9, .05, 1, .2, .1, 1, .05, .8, .05, 1, .1, .6, .05];
+    const start = aim.pitch;
+    let heard = false;
     for (let t = 0; t < 2.4; t += dt) {
-      dim(LEVELS[Math.floor((t / 2.4) ** 1.5 * LEVELS.length)] ?? .3);
+      const k = t / 2.4;
+      dim(LEVELS[Math.floor(k ** 1.5 * LEVELS.length)] ?? .3);
+      if (!heard && k > 0.45) { playSound(audio(), 'vhs'); heard = true; }
+      fx.glitch = 0.4 * ease((k - 0.45) / 0.55);
+      snap = { yaw: Math.PI, pitch: start + (-1.35 - start) * ease(k / 0.85) };
       yield;
     }
     dim(.45);
   }
 
-  // 2) VHS muncul perlahan, 3) lantai tembus: miring dulu, baru berputar
+  // 2) lantai tembus: jatuh cepat, putaran dimulai pelan
   function* fall() {
-    let next = 0;
-    for (let t = 0; t < 1.6; t += dt) {
-      if (t >= next) { playSound(audio(), 'vhs'); next += 0.85; }
-      fx.glitch = 0.65 * ease(t / 1.6);
-      fx.fear = 0.3 * ease(t / 1.6);
-      fx.roll = 0.04 * Math.sin(t * 3) * ease(t / 1.6);
-      snap = { yaw: Math.PI, pitch: -0.12 * ease(t / 1.6) };
-      yield;
-    }
-    const from = pos.y, friendFrom = friend.position.y, lean = fx.roll;
+    const from = pos.y, friendFrom = friend.position.y;
     playSound(audio(), 'jumpscare');
     for (let t = 0; t < FALL; t += dt) {
-      const k = t / FALL;
-      if (t >= next) { playSound(audio(), 'vhs'); next += 0.85; }
-      fx.glitch = 0.65 + 0.15 * k;
-      // oleng pelan lalu makin cepat; total tepat satu putaran
-      fx.roll = lean * (1 - ease(k * 3)) + 0.35 * ease(k / 0.4) + (Math.PI * 2 - 0.35) * k ** 3;
+      const k = Math.min(1, t / FALL);
+      fx.glitch = 0.4;
+      fx.roll = Math.PI * 2 * k ** 2.5;
       friend.rotation.z = fx.roll * 0.5;
-      pos.y = from - 30 * k * k;
-      friend.position.y = friendFrom - 30 * k * k;
-      fx.lens = 1 - 0.25 * ease(k);
-      fade(ease((k - 0.8) / 0.2));
-      snap = { yaw: Math.PI, pitch: -0.12 - 0.45 * ease(k / 0.4) + 1.1 * k * k };
+      pos.y = from - 34 * k * k;
+      friend.position.y = friendFrom - 34 * k * k;
+      fx.lens = 1 - 0.2 * ease(k);
+      fade(ease((k - 0.75) / 0.25));
+      snap = { yaw: Math.PI, pitch: -1.35 };
       yield;
     }
     fade(1);
     dim(1);
-    fx.shake = fx.fear = fx.glitch = fx.roll = 0;
+    fx.glitch = fx.roll = 0;
     friend.rotation.z = 0;
     fx.lens = 1;
   }
@@ -221,11 +216,12 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     playSound(audio(), 'door');
     friend.position.set(NEIGHBOR_DOOR.x + 1.6, FLOOR, 66);
     face(NEIGHBOR_DOOR);
-    const from = pos.clone();
+    const from = pos.clone(), look = { ...aim };
+    const turn = Math.atan2(Math.sin(Math.PI - look.yaw), Math.cos(Math.PI - look.yaw));
     for (let t = 0; t < 1.6; t += dt) {
-      const k = t / 1.6;
+      const k = ease(t / 1.6);
       pos.set(from.x + (NEIGHBOR_DOOR.x - 0.8 - from.x) * k, from.y, from.z + (68 - from.z) * k);
-      snap = { yaw: Math.PI, pitch: 0 };
+      snap = { yaw: look.yaw + turn * k, pitch: look.pitch * (1 - k) };
       yield;
     }
     while (!ready()) yield;
@@ -293,7 +289,8 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     script = story(skipToNeighbor);
   }
   // Mengembalikan arah pandang baru hanya saat pindah lokasi, selain itu null
-  function update(delta) {
+  function update(delta, yaw, pitch) {
+    aim = { yaw, pitch };
     dt = delta;
     moveWalkers();
     door.rotation.y += (swing - door.rotation.y) * Math.min(1, dt * 2);
