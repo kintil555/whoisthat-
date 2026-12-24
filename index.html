@@ -38,11 +38,10 @@ nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border
 @media (min-width:600px) and (orientation:landscape){#title{width:min(560px,100%,52vw)}#how{position:absolute;right:4vw;top:50%;transform:translateY(-50%);width:min(420px,34vw);margin:0;padding:clamp(28px,3.5vw,48px) clamp(28px,3vw,44px);font-size:clamp(12px,1.2vw,16px)}}
 #pause{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(64px + env(safe-area-inset-right));z-index:2;padding:8px 12px;font-size:20px;border:0}
 #menu{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;gap:14px;box-sizing:border-box;padding:20px 7vw;overflow:auto;touch-action:pan-y;background:#000f}
-#menu>:first-child{margin-top:auto}
-#menu>:last-child{margin-bottom:auto}
-#menu h2{margin:0;letter-spacing:.3em;font-weight:300;text-transform:uppercase}
+#menu::before,#menu::after{content:"";margin:auto 0}
+#menu h2{margin:0;text-indent:.3em;letter-spacing:.3em;font-weight:300;text-transform:uppercase}
 #menu nav,#settings{width:min(320px,100%)}
-#menu nav button{width:100%}
+#menu nav button{width:100%;text-align:center}
 #settings{display:flex;flex-direction:column;gap:8px}
 #settings label{display:flex;justify-content:space-between}
 #settings input{-webkit-appearance:none;appearance:none;width:100%;height:32px;margin:0;background:none;cursor:pointer;filter:drop-shadow(3px 3px 0 #ffffff47)}
