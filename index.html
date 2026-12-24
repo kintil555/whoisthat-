@@ -26,6 +26,9 @@ body.touch.pc #sub{top:8px}
 body.touch #sub.done::after{content:"Ketuk ▼"}
 body.touch #bar{left:auto;right:calc(16px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));transform:none;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 180px)}
 #bar button{white-space:nowrap}
+/* PC: hanya petunjuk tombol keyboard, tidak bisa diklik. Mode sentuh: tombol biasa */
+body:not(.touch) #bar{pointer-events:none;white-space:nowrap}
+body:not(.touch) #bar button{border:0;background:none;padding:4px 10px;font-size:13px;opacity:.75;cursor:default}
 @media (max-width:480px){#bar button{padding:12px 10px;font-size:13px;letter-spacing:0}}
 #ov{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:0 7vw;overflow:auto;background:linear-gradient(90deg,#000 0%,#000d 35%,#0006 70%,#000a)}
 #ov.center{align-items:center;background:#000;text-align:center}
@@ -61,7 +64,7 @@ nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border
 <div id="cross" hidden></div>
 <svg id="outline"><polygon/></svg>
 <div id="lockhint" hidden>Klik untuk mengunci kursor (Esc untuk lepas)</div>
-<div id="bar"><button id="walk" hidden>Maju (WASD)</button><button id="sit" hidden>Berdiri (E)</button><button id="work" hidden>Kerja (tahan Spasi)</button><button id="cam" hidden>Lihat CCTV (C)</button><button id="leave" hidden>Keluar komputer (E)</button></div>
+<div id="bar"><button id="walk" tabindex="-1" hidden>Maju (WASD)</button><button id="sit" tabindex="-1" hidden>Berdiri (E)</button><button id="work" tabindex="-1" hidden>Kerja (tahan Spasi)</button><button id="cam" tabindex="-1" hidden>Lihat CCTV (C)</button><button id="leave" tabindex="-1" hidden>Keluar komputer (E)</button></div>
 <div id="joystick" hidden></div>
 <button id="full" aria-label="Layar penuh">⛶</button>
 <button id="pause" aria-label="Jeda" hidden>❚❚</button>
