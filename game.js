@@ -339,7 +339,26 @@ const PROLOG = [
   'Ah, mungkin itu cuma perasaanku saja karena kurang tidur.'
 ];
 
+// auto save: tiap masuk adegan checkpoint disimpan; tamat = hapus
+const SAVE = 'checkpoint';
+const CHECKPOINTS = ['work1', 'knock1', 'work2', 'knock2', 'door', 'visit', 'eat', 'dinner', 'check', 'leave', 'backroom'];
+const debugging = new URLSearchParams(location.search).has('debug');
+function autosave(s) {
+  if (debugging) return;
+  try {
+    if (s === 'end') localStorage.removeItem(SAVE);
+    else if (CHECKPOINTS.includes(s)) localStorage.setItem(SAVE, s);
+  } catch {}   // penyimpanan diblokir: main tanpa auto save
+}
+function loadSave() {
+  try {
+    const s = localStorage.getItem(SAVE);
+    return CHECKPOINTS.includes(s) ? s : null;
+  } catch { return null; }
+}
+
 function setState(s) {
+  autosave(s);
   state = s;
   if (s === 'work1') say('Jason|Laporan_Q4 belum kelar juga.', 'Jason|Harus selesai sebelum pagi.');
   if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', 'Jason|…Dari luar kamar?', 'Jason|Padahal aku sendirian di apartemen.'); }
@@ -778,6 +797,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   await soundsReady;
   $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
+  $('load').hidden = !loadSave();
   const clock = new THREE.Clock();
   const exposure = renderer.toneMappingExposure;
   let fear = 0;
@@ -862,21 +882,22 @@ function jumpTo(target) {
   buttons();
 }
 
-$('start').addEventListener('click', e => {
-  e.currentTarget.blur();
+function begin(target) {
   ac = new AudioContext();
   if (touch) goFullscreen();
   $('ov').hidden = true;
-  if (debug?.skip) {   // DEBUG: lewati prolog
+  if (target) {   // lanjut dari checkpoint / DEBUG: lewati prolog
     $('pause').hidden = false;
-    jumpTo(debug.skip);
+    jumpTo(target);
     lockCursor();
     lockHint();
     return;
   }
   nextProlog();
   $('prolog').hidden = false;
-});
+}
+$('start').addEventListener('click', e => { e.currentTarget.blur(); begin(debug?.skip); });
+$('load').addEventListener('click', e => { e.currentTarget.blur(); begin(loadSave()); });
 
 let prologPage = 0;
 function nextProlog() {

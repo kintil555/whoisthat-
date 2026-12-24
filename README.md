@@ -1,4 +1,5 @@
 # Lembur
+Auto save tiap masuk adegan baru; tombol Lanjutkan di menu judul melanjutkan dari checkpoint itu.
 Jalankan: `python3 -m http.server` lalu buka http://localhost:8000
 Deploy: unggah semua file ke GitHub Pages / Netlify.
 Cahaya sudah di-bake ke `lightmap.dat`, jadi semua perangkat langsung main. Kalau `house.glb` atau lampu di `bake.js` berubah, buka `?bake` di browser ber-WebGPU lalu ganti `lightmap.dat` dengan hasil unduhan.
