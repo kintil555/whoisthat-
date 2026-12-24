@@ -1,5 +1,6 @@
 // Adegan pintu: hening menegang, Raka mengintip dari samping, menerjang, lalu jalan ke kasur
 import * as THREE from 'three';
+import { playSound } from './sounds.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const EYE = 9, PEEK_AT = 5.2, HOLD_AT = 6.8, LUNGE_AT = 7.8, LUNGE = 0.22, CLIMB = 1.2, WALK_SPEED = 5.5;
@@ -40,18 +41,6 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     o.start(s);
     o.stop(s + dur);
   }
-  // hentakan kaget: rekaman jumpscare, di-decode sejak adegan mulai supaya siap tepat waktu
-  const clip = fetch('jumpscare.mp3').then(r => r.arrayBuffer());
-  let sound;
-  const loadSound = () => sound ??= clip.then(data => audio().decodeAudioData(data));
-  function stinger() {
-    loadSound().then(buffer => {
-      const ac = audio(), n = ac.createBufferSource();
-      n.buffer = buffer;
-      n.connect(ac.destination);
-      n.start();
-    }).catch(e => console.warn('Suara jumpscare gagal diputar:', e));
-  }
   const heartbeat = vol => { tone(62, 0.16, vol); tone(52, 0.18, vol * 0.7, 0.17); };
   // kamera Jason mengikuti Raka dengan halus
   function watch(x, y, z, k) {
@@ -64,7 +53,6 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     phase = 'scare'; t = 0; beat = 1.2;
     look.yaw = Math.PI; look.pitch = 0;
     pos.copy(DOLLY_FROM);
-    loadSound().catch(() => {});
     tone(220, 1.6, 0.15, 0, 'sawtooth');   // derit panjang
   }
 
@@ -85,7 +73,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     if (passed(HOLD_AT + 0.35)) heartbeat(0.4);
     if (passed(LUNGE_AT)) {
       silhouette(false);   // nongol: warna normal
-      stinger();
+      playSound(audio(), 'jumpscare');   // hentakan kaget
       say('Raka|DOR!!', 'Raka|Hahaha! Mukamu pucat banget, Jason.', 'Jason|Raka?! Bikin jantungan aja…', 'Raka|Nih, kubawain pizza. Aku numpang nemenin, ya.');
     }
 

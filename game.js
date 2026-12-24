@@ -11,6 +11,7 @@ import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
 import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
 import { createAftermath } from './aftermath.js';
+import { loadSounds } from './sounds.js';
 import { initDebug } from './debug.js';   // DEBUG
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
@@ -197,6 +198,8 @@ function startDinner() {
   setState('dinner');
   dinner.start(yaw, pitch);
 }
+// Rekaman dimuat sejak awal; tombol Mulai menunggu sampai selesai
+const soundsReady = loadSounds();
 // Audio sintetis
 let ac;
 function tone(freq, dur, vol, when = 0, type = 'sine') {
@@ -704,6 +707,8 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   jitter(scene);   // setelah bake: material hasil clone ikut dipasang
   renderFeed();    // pemanasan: tekstur & shader CCTV diunggah sekarang, bukan saat pertama dibuka
   window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
+  $('start').textContent = 'Memuat suara…';
+  await soundsReady;
   $('start').textContent = 'Mulai' + note;
   $('start').disabled = false;
   const clock = new THREE.Clock();

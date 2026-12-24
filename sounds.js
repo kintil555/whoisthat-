@@ -1,0 +1,29 @@
+// Semua rekaman diunduh & di-decode saat game dimuat, supaya bunyinya tidak pernah telat.
+// from: detik awal pemutaran. peek.mp3 baru menghentak di detik 4,56, jadi bagian pelan di depannya dilewati.
+const CLIPS = {
+  jumpscare: { file: 'jumpscare.mp3', from: 0 },
+  peek: { file: 'peek.mp3', from: 4.55 }
+};
+const buffers = {};
+
+export function loadSounds() {
+  // OfflineAudioContext bisa decode sebelum ada klik pemain (AudioContext biasa belum boleh jalan)
+  const decoder = new OfflineAudioContext(2, 1, 44100);
+  return Promise.all(Object.entries(CLIPS).map(async ([name, { file }]) => {
+    try {
+      const response = await fetch(file);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      buffers[name] = await decoder.decodeAudioData(await response.arrayBuffer());
+    } catch (error) {
+      console.warn(`Suara ${file} gagal dimuat:`, error);
+    }
+  }));
+}
+
+export function playSound(ac, name) {
+  if (!buffers[name]) return;
+  const node = ac.createBufferSource();
+  node.buffer = buffers[name];
+  node.connect(ac.destination);
+  node.start(0, CLIPS[name].from);
+}

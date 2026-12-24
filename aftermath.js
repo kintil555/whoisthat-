@@ -1,10 +1,11 @@
 // Setelah ketukan: Jason membuka pintu, melihat sosok di kejauhan, menutup pintu, lalu cerita ke Raka
 import * as THREE from 'three';
+import { playSound } from './sounds.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const EYE = 9, OPEN_ANGLE = -1.75, PEEK_TIME = 1.5;
 const AT_DOOR = V(24.2, EYE, -32);
-const FIGURE = V(24.3, 0, -14), FIGURE_W = 4.6, FIGURE_H = 8.4;   // di luar pintu, di kejauhan
+const FIGURE = V(24.3, 0, 2), FIGURE_W = 4.6, FIGURE_H = 8.4;   // di luar pintu, di kejauhan
 const RAKA_NEAR = V(17, EYE, -45.5), RAKA_REACH = 9.5;
 const DOOR_YAW = Math.PI;
 
@@ -21,31 +22,18 @@ export function createAftermath({ scene, friend, door, pos, tone, audio, say, ta
   figure.visible = false;
   scene.add(figure);
 
-  const clip = fetch('peek.mp3').then(r => r.arrayBuffer());
-  let sound;
-  const loadSound = () => sound ??= clip.then(data => audio().decodeAudioData(data));
-  function sting() {
-    loadSound().then(buffer => {
-      const ac = audio(), node = ac.createBufferSource();
-      node.buffer = buffer;
-      node.connect(ac.destination);
-      node.start();
-    }).catch(e => console.warn('Suara sosok gagal diputar:', e));
-  }
-
   const look = { yaw: DOOR_YAW, pitch: 0 };
   let phase = 'off', t = 0, doorTarget = 0;
   const next = name => { phase = name; t = 0; };
 
   // fase saat kamera & langkah dikendalikan cerita
-  const CINEMATIC = ['opening', 'ask', 'answer', 'back', 'peek', 'talk'];
+  const CINEMATIC = ['opening', 'ask', 'back', 'peek', 'talk'];
   const locked = () => CINEMATIC.includes(phase);
   const prompt = () => phase === 'suggest' && nearDoor() ? 'Buka pintu (E)'
     : phase === 'close' && nearDoor() ? 'Tutup pintu (E)' : null;
 
   function start() {
     doorTarget = 0;
-    loadSound().catch(() => {});
     say('Raka|Buka aja deh. Paling bocah kamar sebelah yang iseng.', 'Jason|…Iya, kali.');
     next('suggest');
   }
@@ -89,13 +77,18 @@ export function createAftermath({ scene, friend, door, pos, tone, audio, say, ta
       if (t > 2.6) { say('Raka|Gimana? Gak ada bocah?'); next('ask'); }
     } else if (phase === 'ask') {
       watchRaka(dt);
-      if (t > 0.8 && !talking()) { say('Jason|Gak ada.'); next('answer'); }
-    } else if (phase === 'answer') {
-      watchRaka(dt);
-      if (!talking()) { say('Jason|Ya udah, kututup aja.'); next('back'); }
+      if (t > 0.8 && !talking()) { say('Jason|Gak ada.'); next('back'); }
     } else if (phase === 'back') {
-      watchDoor(dt);
-      if (t > 1 && !talking()) { figure.visible = true; sting(); next('peek'); }
+      if (talking()) watchRaka(dt);
+      else {
+        // sosok dipasang selagi kamera masih ke Raka, jadi sudah ada saat Jason menoleh
+        figure.visible = true;
+        watchDoor(dt * 1.8);
+        if (Math.abs(Math.atan2(Math.sin(DOOR_YAW - look.yaw), Math.cos(DOOR_YAW - look.yaw))) < 0.5) {
+          playSound(audio(), 'peek');
+          next('peek');
+        }
+      }
     } else if (phase === 'peek') {
       watchDoor(dt);
       if (t >= PEEK_TIME) {
