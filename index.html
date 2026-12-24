@@ -8,6 +8,10 @@ canvas{display:block;image-rendering:pixelated}
 #sub{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);box-sizing:border-box;width:min(760px,96%);height:clamp(130px,26vh,200px);padding:28px clamp(30px,7%,56px);background:url(frame.png) center/100% 100% no-repeat;color:#eee;font:clamp(14px,2.4vw,20px)/1.4 VCR,monospace;cursor:pointer;user-select:none}
 #sub::before{content:attr(data-who);display:block;min-height:1.4em;color:#ffd35a}
 #sub.done::after{content:"Spasi ▼";position:absolute;right:48px;bottom:18px;font-size:12px;opacity:.7}
+#prolog{position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0 10vw;background:#000;color:#ffd35a;font:clamp(16px,2.8vw,28px)/1.7 VCR,monospace;text-align:center;cursor:pointer;transition:opacity 1.5s}
+#prolog.out{opacity:0;pointer-events:none}
+#prolog::after{content:"Klik untuk lanjut ▼";position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;font-size:12px;opacity:.6}
+body.touch #prolog::after{content:"Ketuk untuk lanjut ▼"}
 #outline{position:fixed;inset:0;width:100%;height:100%;display:none;fill:none;stroke:#fff;stroke-width:2;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
 body.pc #sub{top:8px;bottom:auto}
@@ -62,6 +66,7 @@ nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border
 @keyframes flicker{0%,91%,95%,100%{opacity:1}92%{opacity:.25}93%{opacity:.9}94%{opacity:.4}}
 @media (prefers-reduced-motion:reduce){#title{animation:none}}
 </style>
+<div id="prolog" role="log" hidden></div>
 <div id="sub" role="log" hidden></div>
 <div id="cross" hidden></div>
 <svg id="outline"><polygon/></svg>

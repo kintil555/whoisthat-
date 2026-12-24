@@ -232,7 +232,7 @@ function typeDialog(dt) {
   $('sub').classList.toggle('done', shown >= line.length);
 }
 
-// Prolog: narasi Jason (tanpa nama), satu halaman per baris
+// Prolog: layar hitam sebelum game, satu halaman per baris
 const PROLOG = [
   'Jakarta, 2020.',
   'Pandemi tahun ini bikin aku susah beraktivitas.',
@@ -247,7 +247,7 @@ const PROLOG = [
 
 function setState(s) {
   state = s;
-  if (s === 'work1') say(...PROLOG, 'Jason|Laporan_Q4 belum kelar juga.', 'Jason|Harus selesai sebelum pagi.');
+  if (s === 'work1') say('Jason|Laporan_Q4 belum kelar juga.', 'Jason|Harus selesai sebelum pagi.');
   if (s === 'knock1') { knock(3, 0.7); say('Tok. Tok. Tok.', 'Jason|…Dari luar kamar?', 'Jason|Padahal aku sendirian di apartemen.'); }
   if (s === 'work2') say('Jason|Tidak ada siapa-siapa. Mungkin cuma suara bangunan.', 'Jason|Laporannya masih nunggu.');
   if (s === 'knock2') { knock(5, 1); say('Jason|Ketukan lagi.', 'Jason|Lebih keras.'); }
@@ -286,8 +286,7 @@ function buttons() {
   if (state === 'end') $('pause').hidden = true;
   document.body.classList.toggle('pc', pc);
 }
-// Selama prolog / dialog pembuka, laporan belum bisa diketik agar narasinya tidak terpotong
-const canWork = () => pc && desktop.front === 'doc' && !(state === 'work1' && talking()) && (state === 'work1' || state === 'work2' || state === 'work3');
+const canWork = () => pc && desktop.front === 'doc' && (state === 'work1' || state === 'work2' || state === 'work3');
 
 // Komputer: kamera pindah ke depan monitor, kursor bebas untuk klik desktop
 const desktop = createDesktop(g, {
@@ -492,6 +491,10 @@ $('sit').addEventListener('click', e => { e.currentTarget.blur(); toggleSit(); }
 $('cam').addEventListener('click', e => { e.currentTarget.blur(); desktop.open('cam'); });
 $('leave').addEventListener('click', e => { e.currentTarget.blur(); leavePC(); });
 addEventListener('keydown', e => {
+  if (!$('prolog').hidden && !$('prolog').classList.contains('out')) {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (!e.repeat) nextProlog(); }
+    return;
+  }
   if (paused) { if (e.code === 'KeyP' && !e.repeat) resume(); return; }   // panah tetap bisa menggeser slider
   if (!e.repeat && (e.code === 'KeyP' || (e.code === 'Escape' && !pc))) return pause();
   keys.add(e.code);
@@ -703,8 +706,23 @@ $('start').addEventListener('click', e => {
   ac = new AudioContext();
   if (touch) goFullscreen();
   $('ov').hidden = true;
+  nextProlog();
+  $('prolog').hidden = false;
+});
+
+let prologPage = 0;
+function nextProlog() {
+  const el = $('prolog');
+  if (el.classList.contains('out')) return;   // sedang memudar
+  if (prologPage < PROLOG.length) {
+    el.textContent = PROLOG[prologPage++];
+    return;
+  }
+  el.classList.add('out');
+  el.addEventListener('transitionend', () => { el.hidden = true; }, { once: true });
   $('pause').hidden = false;
   setState('work1');
   lockCursor();
   lockHint();
-});
+}
+$('prolog').addEventListener('click', nextProlog);
