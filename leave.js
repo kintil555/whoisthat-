@@ -9,7 +9,7 @@ import { retroTextures } from './retro.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const OPEN_ANGLE = -1.75, FADE = 1.2, FLOOR = 1, EYE = 9;
 const NEIGHBOR_DOOR = V(-49, 8, 72.6);
-const FALL = 2.8;   // lama jatuh saat no clip
+const FALL = 3.2;   // lama jatuh saat no clip
 const RADIUS = 0.8, REACH = 11;
 // tembok koridor apart.glb: [minX, maxX, minZ, maxZ]
 const BOUNDS = [-106, 94, -25, 72];
@@ -153,28 +153,59 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
       !WALLS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
   }
 
-  // no clip: menembus lantai bersama-sama
+  const ease = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+
+  // lampu koridor: level 1 = normal, 0 = padam
+  const lamps = [], glows = new Set();
+  outside.traverse(o => {
+    if (o.isLight) lamps.push([o, o.intensity]);
+    if (o.isMesh && /Light_Bulb/.test(o.name)) glows.add(o.material);
+  });
+  const baseGlow = [...glows].map(m => [m, m.emissiveIntensity]);
+  const dim = level => {
+    lamps.forEach(([l, base]) => { l.intensity = base * level; });
+    baseGlow.forEach(([m, base]) => { m.emissiveIntensity = base * level; });
+  };
+
+  // 1) lampu kedip-kedip, makin cepat
+  function* flicker() {
+    const LEVELS = [1, .15, 1, 1, .1, .9, .05, 1, .2, .1, 1, .05, .8, .05, 1, .1, .6, .05];
+    for (let t = 0; t < 2.4; t += dt) {
+      dim(LEVELS[Math.floor((t / 2.4) ** 1.5 * LEVELS.length)] ?? .3);
+      yield;
+    }
+    dim(.45);
+  }
+
+  // 2) VHS muncul perlahan, 3) lantai tembus: miring dulu, baru berputar
   function* fall() {
-    const from = pos.y, friendFrom = friend.position.y;
-    knock(1, 1);
-    playSound(audio(), 'jumpscare');
     let next = 0;
+    for (let t = 0; t < 1.6; t += dt) {
+      if (t >= next) { playSound(audio(), 'vhs'); next += 0.85; }
+      fx.glitch = 0.65 * ease(t / 1.6);
+      fx.fear = 0.3 * ease(t / 1.6);
+      fx.roll = 0.04 * Math.sin(t * 3) * ease(t / 1.6);
+      snap = { yaw: Math.PI, pitch: -0.12 * ease(t / 1.6) };
+      yield;
+    }
+    const from = pos.y, friendFrom = friend.position.y, lean = fx.roll;
+    playSound(audio(), 'jumpscare');
     for (let t = 0; t < FALL; t += dt) {
       const k = t / FALL;
       if (t >= next) { playSound(audio(), 'vhs'); next += 0.85; }
-      fx.glitch = 0.35 + 0.45 * k;
-      fx.roll = k ** 1.6 * Math.PI * 4;   // dua putaran, makin cepat
-      friend.rotation.z = fx.roll * 0.6;
+      fx.glitch = 0.65 + 0.15 * k;
+      // oleng pelan lalu makin cepat; total tepat satu putaran
+      fx.roll = lean * (1 - ease(k * 3)) + 0.35 * ease(k / 0.4) + (Math.PI * 2 - 0.35) * k ** 3;
+      friend.rotation.z = fx.roll * 0.5;
       pos.y = from - 30 * k * k;
       friend.position.y = friendFrom - 30 * k * k;
-      fx.shake = 0.012;
-      fx.lens = 1 - 0.3 * k;
-      fx.fear = 0.3;
-      fade(Math.max(0, (k - 0.82) / 0.18));
-      snap = { yaw: Math.PI, pitch: -0.5 + 1.1 * k };
+      fx.lens = 1 - 0.25 * ease(k);
+      fade(ease((k - 0.8) / 0.2));
+      snap = { yaw: Math.PI, pitch: -0.12 - 0.45 * ease(k / 0.4) + 1.1 * k * k };
       yield;
     }
     fade(1);
+    dim(1);
     fx.shake = fx.fear = fx.glitch = fx.roll = 0;
     friend.rotation.z = 0;
     fx.lens = 1;
@@ -198,6 +229,7 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
       yield;
     }
     while (!ready()) yield;
+    yield* flicker();
     yield* fall();
     done();
   }
