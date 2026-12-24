@@ -114,7 +114,7 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     if (!w) return;
     const at = friend.position, to = w.path[0], left = at.distanceTo(to), step = w.speed * dt;
     if (distance(at.x, at.z) > w.leash) {
-      if (!w.waiting) friend.stand();
+      if (!w.waiting) friend.stand(true);
       w.waiting = true;
       face(pos);
       return;
@@ -122,7 +122,7 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     w.waiting = false;
     const before = w.stride;
     w.stride += step * Math.PI * 2 / 8.4;
-    friend.walk(w.stride);
+    friend.walk(w.stride, true);
     face(to);
     if (Math.floor(w.stride / Math.PI) !== Math.floor(before / Math.PI)) playSound(audio(), 'walk');
     if (left > step) return void at.lerp(to, step / left);
@@ -130,7 +130,7 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     w.path.shift();
     if (!w.path.length) {
       walkers.length = 0;
-      friend.stand();
+      friend.stand(true);
     }
   }
   const face = point => { friend.rotation.y = Math.atan2(point.x - friend.position.x, point.z - friend.position.z); };
@@ -146,7 +146,7 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
 
   function* story() {
     say('Raka|Ya udah, ayo kita cek bareng.', 'Jason|…Oke.');
-    friend.stand();
+    friend.stand(true);
     friend.position.set(16, FLOOR, -40.8);
     walkTo([[20, -38], [21, -31.5]], 7);
     yield* press('Buka pintu (E)', () => distance(24.3, -29) < 6);
@@ -164,7 +164,7 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     swing = door.rotation.y = 0;
     pos.set(41.5, FLOOR + EYE, 66);
     snap = { yaw: 0, pitch: 0 };   // menghadap ke lorong
-    friend.stand();
+    friend.stand(true);
     friend.position.set(37, FLOOR, 55);
     face(pos);
     say('Raka|Jas, sekalian cek tetangga sebelah, yuk.', 'Raka|Dari kemarin memang aneh.',

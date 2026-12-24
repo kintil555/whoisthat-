@@ -50,13 +50,34 @@ function rig(side, hold) {
   };
 }
 
+// lengan bebas: menggantung santai, siku sedikit lentur, berayun berlawanan dengan kaki sesisi
+function swingArm(side, step) {
+  const c = step === undefined ? 0 : Math.cos(step + (side > 0 ? 0 : Math.PI) - 0.25);   // sedikit tertinggal dari kaki
+  const swing = step === undefined ? 0.03 : -0.34 * c;          // positif = ke depan
+  const lower = swing + 0.2 + 0.28 * Math.max(0, -c);           // siku menekuk lebih saat lengan di depan
+  const down = (out, a) => V(side * out, -Math.cos(a), Math.sin(a)).normalize();
+  const S = V(side * 0.17, 1.44, -0.04), E0 = V(side * 0.45, 1.44, -0.04), W0 = V(side * 0.67, 1.44, -0.04);
+  const E = S.clone().addScaledVector(down(0.2, swing), UPPER);
+  const W = E.clone().addScaledVector(down(0.04, lower), FORE);
+  const inward = V(-side, 0, 0), fore = W.clone().sub(E);
+  return {
+    S, E, E0, W, W0, free: true,
+    upper: aim(side, E.clone().sub(S), inward),
+    elbow: aim(side, fore, inward),
+    fore: aim(side, fore, inward),
+    hand: aim(side, down(0, lower + 0.12), inward),
+  };
+}
+
 function poseArm(v, x, arm) {
   const move = (q, from, to) => v.clone().sub(from).applyQuaternion(q).add(to);
   const upper = move(arm.upper, arm.S, arm.S);
   const q = arm.elbow.clone().slerp(arm.fore, smooth((x - 0.45) / 0.2));
   upper.lerp(move(q, arm.E0, arm.E), smooth((x - 0.41) / 0.08));
   upper.lerp(move(arm.hand, arm.W0, arm.W), smooth((x - 0.64) / 0.06));
-  v.lerp(upper, smooth((x - 0.16) / 0.1));   // bahu menyatu dengan badan
+  // bahu menyatu dengan badan; lengan bebas diputar bertahap supaya bahu tidak kempis
+  if (arm.free && x < 0.3) v.sub(arm.S).applyQuaternion(new THREE.Quaternion().slerp(arm.upper, smooth((x - 0.14) / 0.16))).add(arm.S);
+  else v.lerp(upper, smooth((x - 0.16) / 0.1));
 }
 
 // kaki: pergelangan, lutut, lalu pinggul (dari ujung ke pangkal). sudut positif = ke belakang
@@ -91,10 +112,11 @@ function relaxLeg(v, side) {
   v.sub(hip).applyAxisAngle(AX, bent ? -2.1 : -Math.PI / 2).applyAxisAngle(V(0, 1, 0), side * 0.18).add(hip);
 }
 
-// hold: benda yang dipegang; step: fase langkah (radian), tanpa nilai = berdiri diam
-function pose(base, sit, step, bite) {
+// step: fase langkah (radian), tanpa nilai = berdiri diam; free: tangan kosong (tidak membawa apa-apa)
+function pose(base, sit, step, bite, free) {
   const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
-  const arms = [-1, 1].map(side => rig(side, bite && side < 0 ? HOLD.bite : !sit ? HOLD.pizza : side < 0 ? HOLD.phone : HOLD.rest));
+  const arms = [-1, 1].map(side => free ? swingArm(side, step) :
+    rig(side, bite && side < 0 ? HOLD.bite : !sit ? HOLD.pizza : side < 0 ? HOLD.phone : HOLD.rest));
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const side = v.x < 0 ? -1 : 1, x = Math.abs(v.x);
@@ -195,20 +217,22 @@ export async function createFriend() {
   friend.add(eyes);
 
   // frame jalan dipanggang sekali: ganti geometri saja, patah-patah ala PS1
-  const stand = parts.map(([g]) => pose(g, false));
+  // dua set: membawa pizza (false) dan tangan kosong (true)
+  const [stand, relaxed] = [false, true].map(free => parts.map(([g]) => pose(g, false, undefined, false, free)));
   meshes.forEach((m, i) => { m.geometry = stand[i]; });
-  const frames = Array.from({ length: WALK_FRAMES }, (_, f) => {
-    const set = parts.map(([g]) => pose(g, false, f / WALK_FRAMES * Math.PI * 2));
+  const [carrying, swinging] = [false, true].map(free => Array.from({ length: WALK_FRAMES }, (_, f) => {
+    const set = parts.map(([g]) => pose(g, false, f / WALK_FRAMES * Math.PI * 2, false, free));
     // telapak terendah selalu menyentuh lantai: naik-turun badan muncul dengan sendirinya
     const floor = Math.min(...set.map(g => { g.computeBoundingBox(); return g.boundingBox.min.y; }));
     set.forEach(g => g.translate(0, -floor, 0));
     return { set, bob: -floor };
-  });
+  }));
   let bob = 0, sitting, biting, creeping;
   const use = (set, y = 0) => { bob = y; eyes.visible = false; meshes.forEach((m, i) => { m.geometry = set[i]; }); };
-  friend.stand = () => { use(stand); phone.visible = false; };
+  friend.stand = free => { use(free ? relaxed : stand); phone.visible = false; };
   friend.creep = () => { use(creeping ??= parts.map(([g]) => creepPose(g))); eyes.visible = true; phone.visible = false; };
-  friend.walk = phase => {
+  friend.walk = (phase, free) => {
+    const frames = free ? swinging : carrying;
     const f = frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES];
     use(f.set, f.bob);
   };
