@@ -103,6 +103,30 @@ function walk(dt) {
   if (free(pos.x, z)) pos.z = z;
 }
 
+// View bob & tilt: hanya memengaruhi kamera, bukan posisi pemain / tabrakan
+const BOB_Y = 0.22, BOB_X = 0.12, STRIDE = 4.5;   // STRIDE: jarak per langkah
+const TILT_STRAFE = 0.03, TILT_TURN = 0.008, TILT_MAX = 0.045;   // radian
+const lastEye = eye.clone();
+let bobPhase = 0, bobAmount = 0, roll = 0, lastYaw = 0;
+function sway(dt) {
+  const dx = eye.x - lastEye.x, dz = eye.z - lastEye.z;
+  const turn = Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw));
+  lastEye.copy(eye);
+  lastYaw = yaw;
+  // Hanya saat berjalan sendiri atau digerakkan cutscene; tidak saat duduk / transisi / di komputer
+  const free = !move && !pc && (!seated || state === 'visit' || state === 'dinner');
+  const distance = free && dt > 0 ? Math.hypot(dx, dz) : 0;
+  const speed = dt > 0 ? Math.min(1, distance / (SPEED * dt)) : 0;
+  bobPhase = (bobPhase + distance * Math.PI / STRIDE) % (Math.PI * 2);
+  bobAmount += (speed - bobAmount) * Math.min(1, dt * 8);
+  let target = 0;
+  if (free && dt > 0) {
+    const side = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / (SPEED * dt);   // + = geser ke kanan
+    target = THREE.MathUtils.clamp(-side * TILT_STRAFE + turn / dt * TILT_TURN, -TILT_MAX, TILT_MAX);
+  }
+  roll += (target - roll) * Math.min(1, dt * 7);
+}
+
 // Kamera CCTV di posisi model Hikvision, mengarah ke pintu kamar
 const cctv = new THREE.PerspectiveCamera(70, 16 / 10, 1.5, 200);
 cctv.position.set(35, 19.5, -10.8);
@@ -380,11 +404,16 @@ function update(dt, t) {
   else if (!seated && !move) { walk(dt); buttons(); }
   if (move) stepMove(dt);
   else eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
+  sway(dt);
   camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
+  const calm = 1 - zoom, side = Math.sin(bobPhase) * BOB_X * bobAmount * calm;
+  camera.position.x += Math.cos(yaw) * side;
+  camera.position.z -= Math.sin(yaw) * side;
+  camera.position.y += (Math.abs(Math.sin(bobPhase)) - 0.5) * BOB_Y * bobAmount * calm;
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
   const p = THREE.MathUtils.lerp(pitch, 0, zoom);
   const { shake, lens } = visit.fx;
-  camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 'YXZ');
+  camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, roll * calm + (Math.random() - 0.5) * shake, 'YXZ');
   if (camera.zoom !== lens) { camera.zoom = lens; camera.updateProjectionMatrix(); }
   hover = !pc && !move && seated && state !== 'intro' && state !== 'end' && !!aim();
   drawOutline();
