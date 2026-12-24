@@ -52,12 +52,28 @@ const BLOCKS = [
 const RADIUS = 0.8, STAND_Y = 9, SPEED = 9;
 const pos = V(17.5, STAND_Y, -35), eye = SEAT.clone(), keys = new Set();
 let seated = true;
+let move = null;   // transisi duduk/berdiri yang sedang berjalan
+const ease = k => (k = Math.min(1, Math.max(0, k))) * k * (3 - 2 * k);
+function startMove(to, toYaw, toPitch) {
+  const turn = Math.atan2(Math.sin(toYaw - yaw), Math.cos(toYaw - yaw));   // putar lewat arah terdekat
+  move = { from: eye.clone(), to: to.clone(), yaw, pitch, turn, tilt: toPitch - pitch, t: 0, time: 0.8 + 0.3 * Math.abs(turn) / Math.PI };
+}
+function stepMove(dt) {
+  const k = Math.min(1, (move.t += dt) / move.time), flat = ease(k);
+  // berdiri: naik dulu baru geser; duduk: geser dulu baru turun
+  const rise = ease(move.to.y > move.from.y ? k * 1.4 : k * 1.4 - 0.4);
+  eye.lerpVectors(move.from, move.to, flat);
+  eye.y = move.from.y + (move.to.y - move.from.y) * rise;
+  yaw = move.yaw + move.turn * flat;
+  pitch = move.pitch + move.tilt * flat;
+  if (k === 1) move = null;
+}
 const nearChair = () => Math.hypot(pos.x - 13, pos.z + 35) < 5;
 const free = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM[3] &&
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
-  if (state === 'visit' || state === 'dinner') return;
+  if (move || state === 'visit' || state === 'dinner') return;
   if (state === 'eat' && !pc && nearPizza()) return startDinner();
   if (state === 'door' && !pc && nearDoor()) return openDoor();
   if (state === 'intro' || state === 'end' || pc) return;
@@ -65,10 +81,10 @@ function toggleSit() {
     seated = false;
     working = false;
     pos.set(17.5, STAND_Y, -35);
+    startMove(pos, yaw, pitch);
   } else if (nearChair()) {
     seated = true;
-    yaw = Math.PI;
-    pitch = -0.28;
+    startMove(SEAT, Math.PI, -0.28);
   }
   buttons();
 }
@@ -263,7 +279,7 @@ const desktop = createDesktop(g, {
     buttons(); }   // tujuan: benar-benar memeriksa
 });
 function enterPC() {
-  if (pc || !seated || state === 'intro' || state === 'end') return;
+  if (pc || move || !seated || state === 'intro' || state === 'end') return;
   pc = true; hover = false; working = false; uiTimer = 0;
   keys.clear();
   document.exitPointerLock?.();
@@ -339,15 +355,16 @@ function update(dt, t) {
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
   if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
   else if (state === 'dinner') ({ yaw, pitch } = dinner.update(dt));
-  else if (!seated) { walk(dt); buttons(); }
-  eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
+  else if (!seated && !move) { walk(dt); buttons(); }
+  if (move) stepMove(dt);
+  else eye.lerp(seated ? SEAT : pos, Math.min(1, dt * 10));
   camera.position.lerpVectors(eye, SCREEN_VIEW, zoom);
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
   const p = THREE.MathUtils.lerp(pitch, 0, zoom);
   const { shake, lens } = visit.fx;
   camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 'YXZ');
   if (camera.zoom !== lens) { camera.zoom = lens; camera.updateProjectionMatrix(); }
-  hover = !pc && seated && state !== 'intro' && state !== 'end' && !!aim();
+  hover = !pc && !move && seated && state !== 'intro' && state !== 'end' && !!aim();
   drawOutline();
   $('work').hidden = !canWork();
 }
@@ -364,7 +381,7 @@ function lockHint() {
 // ganti mouse <-> sentuh: tombol, joystick, dan petunjuk kursor ikut menyesuaikan
 onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
-  if (pc) return;
+  if (pc || move) return;
   const speed = 0.0025 * settings.sens;
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -0.8, 0.8);
