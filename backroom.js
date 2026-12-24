@@ -11,7 +11,7 @@ const EYE = 9, CEIL = 15.6;
 const RADIUS = 1.3, CELL = 1.3; // radius pemain dan ukuran petak tabrakan
 const CHUNK = 80, VIEW = 130;   // potongan peta & jarak gambar (sisanya tertutup kabut)
 const SPAWN_PATH = 220;         // jarak jalan dari titik no clip ke core
-const REACH = 7, WAKE = 8, LAMPS = 6;
+const REACH = 7, WAKE = 8, LAMPS = 8;
 const FOG = 0x0c0b04;
 
 const NOTES = [
@@ -78,7 +78,7 @@ function buildWorld(model, scene) {
       const chunk = new THREE.Mesh(part, material);
       chunk.matrixAutoUpdate = false;
       chunk.matrix.copy(mesh.matrixWorld);
-      chunk.userData.center = box.getCenter(V()).applyMatrix4(mesh.matrixWorld);
+      chunk.userData.box = box.clone().applyMatrix4(mesh.matrixWorld);
       scene.add(chunk);
       chunks.push(chunk);
     }
@@ -212,14 +212,6 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
         ['backroom.glb', 'core_holder.glb', 'core.glb', 'flashlight.glb'].map(file => loader.loadAsync(file)));
       await Promise.all([map, torch].map(g => retroTextures(g.scene).catch(e => console.warn('Tekstur retro dilewati:', e))));
       world = buildWorld(map.scene, scene);
-      // karpet: tanpa normal map, plus sedikit cahaya sendiri agar lantai tidak hitam
-      world.chunks.forEach(({ material: m }) => {
-        if (m.name !== 'Carpet') return;
-        m.normalMap = null;
-        m.emissive.set(0x606060);
-        m.emissiveMap = m.map;
-        m.needsUpdate = true;
-      });
       world.chunks.forEach(c => { if (/Lamp Diffuser ON/.test(c.material.name) && !lampMaterials.includes(c.material)) lampMaterials.push(c.material); });
       spots = plan(world);
 
@@ -426,14 +418,10 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
 
   // lampu "salah": kedip, warna bergeser, sesekali padam total
   function lights(dt) {
+    const sorted = world.lamps.map(p => [p, Math.hypot(p.x - pos.x, p.z - pos.z)]).sort((a, b) => a[1] - b[1]);
     if ((lampTimer -= dt) <= 0) {
       lampTimer = 0.4;
-      const sorted = world.lamps.map(p => [p, (p.x - pos.x) ** 2 + (p.z - pos.z) ** 2]).sort((a, b) => a[1] - b[1]);
-      pool.forEach((light, i) => { if (sorted[i]) light.position.copy(sorted[i][0]); });
-      for (const chunk of world.chunks) {
-        const c = chunk.userData.center;
-        chunk.visible = Math.hypot(c.x - pos.x, c.z - pos.z) < VIEW + CHUNK * 0.75;
-      }
+      for (const chunk of world.chunks) chunk.visible = chunk.userData.box.distanceToPoint(pos) < VIEW;
     }
     if (hasTorch && phase === 'explore' && !talking() && (nextBlackout -= dt) <= 0) {
       nextBlackout = 25 + Math.random() * 20;
@@ -444,9 +432,14 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
     const flick = i => Math.sin(time * (13 + i * 3.7)) * Math.sin(time * (3.1 + i)) > 0.6 ? 0.25 : 1;
     const on = blackout > 0 ? 0 : 1;
     const hue = 0.15 + Math.sin(time * 0.07) * 0.05;
+    const edge = sorted[LAMPS]?.[1] ?? Infinity;   // lampu pertama yang tidak kebagian: kekuatannya nol
     pool.forEach((light, i) => {
+      if (!sorted[i]) return;
+      const [p, d] = sorted[i];
+      light.position.copy(p);
       light.color.setHSL(hue, 0.62, 0.6);
-      light.intensity = 34 * on * (i < 3 ? flick(i) : 1);
+      const faulty = Math.abs(Math.round(p.x * 7 + p.z * 3)) % 5 === 0;
+      light.intensity = 40 * on * smooth((edge - d) / 14) * (faulty ? flick(1) : 1);
     });
     lampMaterials.forEach(m => { m.emissiveIntensity = 2.2 * on * flick(1); });
     if ((nextThud -= dt) <= 0) {
