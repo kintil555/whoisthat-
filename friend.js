@@ -112,6 +112,42 @@ function relaxLeg(v, side) {
   v.sub(hip).applyAxisAngle(AX, bent ? -2.1 : -Math.PI / 2).applyAxisAngle(V(0, 1, 0), side * 0.18).add(hip);
 }
 
+// bangun dari tengkurap: dorong dengan tangan, tumpu lutut, lalu berdiri
+// pitch: kemiringan badan; l/r: [pinggul, lutut] kaki; wrist: pergelangan; null = mengikuti arah lantai
+const GETUP = [
+  { at: 0, pitch: 1.57, l: [0, 0], r: [0, 0], wrist: [0.36, 1.36, 0.06] },             // tengkurap, telapak di samping bahu
+  { at: 0.14, pitch: 1.57, l: [0, 0], r: [0, 0], wrist: [0.34, 1.3, 0.1] },
+  { at: 0.34, pitch: 1.2, l: [-0.25, 0.5], r: [-0.25, 0.5], wrist: [0.25, 1.23, 0.42] },   // mendorong badan
+  { at: 0.52, pitch: 1.4, l: [-1.4, 1.57], r: [-1.4, 1.57], wrist: [0.23, 1.36, 0.43] },     // bertumpu di lutut
+  { at: 0.74, pitch: 0.4, l: [-1.85, 1.75], r: [-0.4, 1.6], wrist: [0.12, 1.08, 0.42] },   // satu kaki maju
+  { at: 0.88, pitch: 0.35, l: [-0.9, 1], r: [-0.3, 0.6], wrist: [0.2, 1.02, 0.2] },
+  { at: 1, pitch: 0, l: [0, 0], r: [0, 0], wrist: [0.22, 0.97, 0] },
+];
+const GETUP_FRAMES = 40;
+const mix = (a, b, k) => a.map((n, i) => n + (b[i] - n) * k);
+
+function getUpKey(at) {
+  const i = Math.max(1, GETUP.findIndex(key => key.at >= at));
+  const a = GETUP[i - 1], b = GETUP[i], k = smooth((at - a.at) / (b.at - a.at));
+  const pitch = a.pitch + (b.pitch - a.pitch) * k;
+  const down = [0, -Math.cos(pitch), Math.sin(pitch)], ahead = [0, Math.sin(pitch), Math.cos(pitch)];
+  return { pitch, legs: [mix(a.l, b.l, k), mix(a.r, b.r, k)], hold: { wrist: mix(a.wrist, b.wrist, k), fingers: ahead, palm: down } };
+}
+
+function getUpPose(base, { pitch, legs, hold }) {
+  const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
+  const arms = [-1, 1].map(side => rig(side, hold));
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const side = v.x < 0 ? -1 : 1, x = Math.abs(v.x);
+    if (x > 0.16 && v.y > 1.27) poseArm(v, x, arms[side > 0 ? 1 : 0]);
+    else if (v.y < 0.98) poseLeg(v, ...legs[side > 0 ? 0 : 1], 0);
+    bend(v, V(0, 0.94, 0), AX, pitch);   // condongkan seluruh badan dari pinggul
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  return out;
+}
+
 // step: fase langkah (radian), tanpa nilai = berdiri diam; free: tangan kosong (tidak membawa apa-apa)
 function pose(base, sit, step, bite, free) {
   const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
@@ -227,10 +263,22 @@ export async function createFriend() {
     set.forEach(g => g.translate(0, -floor, 0));
     return { set, bob: -floor };
   }));
-  let bob = 0, sitting, biting, creeping;
+  let bob = 0, getting, sitting, biting, creeping;
   const use = (set, y = 0) => { bob = y; eyes.visible = false; meshes.forEach((m, i) => { m.geometry = set[i]; }); };
   friend.stand = free => { use(free ? relaxed : stand); phone.visible = false; };
   friend.creep = () => { use(creeping ??= parts.map(([g]) => creepPose(g))); eyes.visible = true; phone.visible = false; };
+  // k: 0 = tengkurap, 1 = berdiri
+  friend.getUp = k => {
+    getting ??= Array.from({ length: GETUP_FRAMES }, (_, f) => {
+      const key = getUpKey(f / (GETUP_FRAMES - 1));
+      const set = parts.map(([g]) => getUpPose(g, key));
+      const floor = Math.min(...set.map(g => { g.computeBoundingBox(); return g.boundingBox.min.y; }));
+      set.forEach(g => { g.translate(0, -floor, 0); g.computeVertexNormals(); g.computeBoundingSphere(); });
+      return set;
+    });
+    use(getting[Math.round(Math.min(1, Math.max(0, k)) * (GETUP_FRAMES - 1))]);
+    phone.visible = false;
+  };
   friend.walk = (phase, free) => {
     const frames = free ? swinging : carrying;
     const f = frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES];

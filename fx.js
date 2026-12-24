@@ -19,17 +19,26 @@ const Grade = {
   void main(){
     vec2 d=v-.5; float r=dot(d,d);
     vec2 u=d/OVERSCAN+.5;                             // potong margin overscan
-    float step_=floor(t*18.);
-    float row=floor(v.y*24.), n=fract(sin(row*91.7+step_*13.3)*43758.5453);
-    u.x+=glitch*(step(.72,n)*(n-.86)*.9+sin(v.y*180.+t*60.)*.004);      // sobekan baris
-    u.y=fract(u.y+glitch*step(.9,fract(sin(step_*7.1)*913.7))*.08);    // gambar meloncat
+    float step_=floor(t*24.);
+    #define NOISE(p) fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453)
+    float line=floor(v.y*240.);
+    float bandY=fract(-t*.45);                                        // pita tracking merayap
+    float band=smoothstep(.09,0.,abs(v.y-bandY));
+    float head=smoothstep(.07,0.,v.y);                                // noise head-switching di bawah
+    u.x+=glitch*((NOISE(vec2(line,step_))-.5)*.004+sin(v.y*9.+t*7.)*.003
+      +band*(.018+(NOISE(vec2(line,step_+3.))-.5)*.02)+head*(.04+(NOISE(vec2(line,step_+7.))-.5)*.05));
     u+=dizzy*vec2(sin(v.y*7.+t*2.1),cos(v.x*6.+t*1.7))*.008;           // bergelombang
+    vec2 o=d*r*(.008+fear*.05)+vec2(glitch*.006,0.);
     vec2 o=d*r*(.008+fear*.05)+vec2(glitch*.018,0.);                       // aberasi kromatik di tepi
     vec3 c=vec3(texture2D(tDiffuse,u+o).r,texture2D(tDiffuse,u).g,texture2D(tDiffuse,u-o).b);
     vec2 g=dizzy*vec2(cos(t*1.9),sin(t*1.3))*.025;                    // pandangan ganda
     c=mix(c,(texture2D(tDiffuse,u+g).rgb+texture2D(tDiffuse,u-g).rgb)*.5,min(dizzy,1.)*.6);
-    c*=1.-glitch*.35*step(.5,fract(gl_FragCoord.y*.25));               // garis VHS
-    c+=glitch*(fract(sin(dot(floor(v*vec2(160.,90.))+step_,vec2(12.9898,78.233)))*43758.5453)-.5)*.3;
+    vec3 bleed=(texture2D(tDiffuse,u-vec2(.008,0.)).rgb+texture2D(tDiffuse,u-vec2(.018,0.)).rgb)*.5;
+    float y0=dot(c,vec3(.299,.587,.114));
+    c=mix(c,vec3(y0)+(bleed-dot(bleed,vec3(.299,.587,.114)))*1.2,glitch*.8);   // warna luber ke kanan
+    float snow=step(.93,NOISE(vec2(floor(v.x*90.+NOISE(vec2(line,step_))*9.),line+step_)));
+    c+=glitch*snow*(band+head)*.6;
+    c*=1.-glitch*.14*step(.5,fract(v.y*120.));                        // scanline
     float l=dot(c,vec3(.2126,.7152,.0722));
     c=mix(vec3(l),c,.82);                             // warna diredam
     c*=mix(vec3(.9,.98,1.12),vec3(1.06,1.,.92),smoothstep(.05,.6,l)); // bayangan dingin, terang hangat

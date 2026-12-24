@@ -9,7 +9,7 @@ import { retroTextures } from './retro.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const OPEN_ANGLE = -1.75, FADE = 1.2, FLOOR = 1, EYE = 9;
 const NEIGHBOR_DOOR = V(-49, 8, 72.6);
-const FALL = 1.9;   // lama jatuh saat no clip
+const FALL = 2.8;   // lama jatuh saat no clip
 const RADIUS = 0.8, REACH = 11;
 // tembok koridor apart.glb: [minX, maxX, minZ, maxZ]
 const BOUNDS = [-106, 94, -25, 72];
@@ -162,15 +162,15 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     for (let t = 0; t < FALL; t += dt) {
       const k = t / FALL;
       if (t >= next) { playSound(audio(), 'vhs'); next += 0.85; }
-      fx.glitch = Math.min(1, 0.45 + k);
-      fx.roll = k * k * Math.PI * 4;   // berputar makin cepat
+      fx.glitch = 0.35 + 0.45 * k;
+      fx.roll = k ** 1.6 * Math.PI * 4;   // dua putaran, makin cepat
       friend.rotation.z = fx.roll * 0.6;
       pos.y = from - 30 * k * k;
       friend.position.y = friendFrom - 30 * k * k;
-      fx.shake = 0.14 * (1 - k * 0.5);
+      fx.shake = 0.012;
       fx.lens = 1 - 0.3 * k;
-      fx.fear = 1;
-      fade(Math.max((k - 0.55) / 0.45, Math.sin(t * 41) > 0.75 && k < 0.3 ? 0.8 : 0));   // gambar "glitch"
+      fx.fear = 0.3;
+      fade(Math.max(0, (k - 0.82) / 0.18));
       snap = { yaw: Math.PI, pitch: -0.5 + 1.1 * k };
       yield;
     }

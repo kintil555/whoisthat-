@@ -321,9 +321,9 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
     const dx = side[0], dz = side[1], len = Math.hypot(dx, dz) || 1;
     lie.set(spawn.x + dx, 0, spawn.z + dz);
     look.yaw = Math.atan2(-dx, -dz);
-    friend.rotation.order = 'YXZ';
-    friend.rotation.set(Math.PI / 2, look.yaw + Math.PI / 2, 0);
-    friend.position.set(lie.x + dz / len * 4, 1, lie.z - dx / len * 4);
+    friend.rotation.set(0, look.yaw + Math.PI / 2, 0);
+    friend.position.copy(lie);
+    friend.getUp(0);
     lids = eyelids();
     phase = 'wake'; t = 0;
     renderer.compile(scene, camera);
@@ -492,13 +492,10 @@ export function createBackroom({ renderer, camera, friend, pos, tone, audio, say
       fx.dizzy = 1 - 0.35 * rise;
       fx.roll = 1.25 * (1 - push) + Math.sin(t * 1.6) * 0.16 * (1 - rise * 0.4);   // pipi menempel lantai
       fx.shake = 0.03 * Math.max(0, 1 - t);
-      const up = smooth((t - 4.6) / 2.8);
-      friend.rotation.x = Math.PI / 2 * (1 - up) + Math.sin(t * 2.5) * 0.04 * (1 - up);
-      friend.position.y = 1 - up;
+      friend.getUp((t - 3) / 4.8);
       if (t >= WAKE) {
         lids.remove();
-        friend.rotation.x = 0;
-        friend.position.y = 0;
+        friend.stand(true);
         look.pitch = 0;
         pos.y = EYE;
         fx.shake = 0;
