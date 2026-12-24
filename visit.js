@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { playSound } from './sounds.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const EYE = 9, PEEK_AT = 5.2, HOLD_AT = 6.8, LUNGE_AT = 7.8, LUNGE = 0.22, CLIMB = 1.2, WALK_SPEED = 5.5;
+const EYE = 9, PEEK_AT = 5.2, HOLD_AT = 6.8, LUNGE_AT = 7.8, LUNGE = 0.22, CLIMB = 1.2, WALK_SPEED = 5.5, SHUT_ANGLE = -0.1;
 const HIDDEN = V(29.6, 0, -23.5), PEEK = V(27.8, 0, -23.5), FRONT = V(24.3, 0, -28.8);
 const PATH = [FRONT, V(23, 0, -33), V(20, 0, -38), V(16, 0, -40.8)];
 const BED = V(10, -0.4, -48), PIZZA_BED = V(17, 4.5, -45.5);
@@ -156,7 +156,9 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     t += dt;
     const passed = at => before < at && t >= at;
     // pintu terbuka pelan, ditutup lagi begitu Raka masuk
+    const angle = door.rotation.y;
     door.rotation.y += ((phase === 'scare' ? -1.75 : 0) - door.rotation.y) * Math.min(1, dt * 1.6);
+    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'doorClose');
     if (phase === 'scare') scare(dt, passed);
     else {
       pos.lerp(ASIDE, clamp(dt * 3));   // Jason minggir memberi jalan

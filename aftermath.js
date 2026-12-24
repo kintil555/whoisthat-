@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { playSound } from './sounds.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const EYE = 9, OPEN_ANGLE = -1.75, PEEK_TIME = 1.5;
+const EYE = 9, OPEN_ANGLE = -1.75, PEEK_TIME = 1.5, SHUT_ANGLE = -0.1;
 const AT_DOOR = V(24.2, EYE, -32);
 const FIGURE = V(24.3, 0, 2), FIGURE_W = 4.6, FIGURE_H = 8.4;   // di luar pintu, di kejauhan
 const RAKA_NEAR = V(17, EYE, -45.5), RAKA_REACH = 9.5;
@@ -50,7 +50,6 @@ export function createAftermath({ scene, friend, door, pos, tone, audio, say, ta
       next('opening');
     } else {
       doorTarget = 0;
-      tone(75, 0.35, 0.6, 0.35);   // pintu menutup
       say();
       next('shut');
     }
@@ -70,7 +69,9 @@ export function createAftermath({ scene, friend, door, pos, tone, audio, say, ta
   function update(dt, yaw, pitch) {
     if (phase === 'off') return null;
     t += dt;
+    const angle = door.rotation.y;
     door.rotation.y += (doorTarget - door.rotation.y) * Math.min(1, dt * (doorTarget ? 1.6 : 6));
+    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'doorClose');   // tepat saat daun pintu merapat
     if (phase === 'opening') {
       pos.lerp(AT_DOOR, Math.min(1, dt * 3));
       watchDoor(dt);
