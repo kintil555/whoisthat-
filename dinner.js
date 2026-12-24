@@ -1,5 +1,6 @@
 // Adegan makan: Jason duduk di kasur, makan pizza bareng Raka, ngobrol, lalu ada ketukan
 import * as THREE from 'three';
+import { playSound } from './sounds.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const SEAT = V(20.5, 9, -41.5), DOOR = V(24.3, 6, -26.75), TABLE = V(11.5, 5.8, -47.8);
@@ -30,7 +31,7 @@ function slice() {
   return { group, body };
 }
 
-export function createDinner({ friend, camera, pos, tone, knock, say, talking, done }) {
+export function createDinner({ friend, camera, pos, audio, knock, say, talking, done }) {
   const fx = { dim: 1 };
   const mine = slice(), his = slice();
   camera.add(mine.group);
@@ -48,7 +49,7 @@ export function createDinner({ friend, camera, pos, tone, knock, say, talking, d
     look.yaw += Math.atan2(Math.sin(to.yaw - look.yaw), Math.cos(to.yaw - look.yaw)) * k;
     look.pitch += (to.pitch - look.pitch) * k;
   }
-  const munch = () => [0, 0.16, 0.34].forEach(when => tone(170, 0.07, 0.18, when, 'square'));
+  const munch = () => playSound(audio(), 'eat');
   const next = name => { phase = name; t = 0; };
 
   function start(yaw, pitch) {

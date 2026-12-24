@@ -4,7 +4,7 @@ import { playSound } from './sounds.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const EYE = 9, PEEK_AT = 5.2, HOLD_AT = 6.8, LUNGE_AT = 7.8, LUNGE = 0.22, CLIMB = 1.2, WALK_SPEED = 5.5, SHUT_ANGLE = -0.1;
-const HIDDEN = V(29.6, 0, -23.5), PEEK = V(27.8, 0, -23.5), FRONT = V(24.3, 0, -28.8);
+const HIDDEN = V(32.5, 0, -18), PEEK = V(26.2, 0, -18), FRONT = V(24.3, 0, -28.8);
 const PATH = [FRONT, V(23, 0, -33), V(20, 0, -38), V(16, 0, -40.8)];
 const BED = V(10, -0.4, -48), PIZZA_BED = V(17, 4.5, -45.5);
 const DOLLY_FROM = V(24.2, EYE, -33), DOLLY_TO = V(24.2, EYE, -31.8), FLINCH = V(24.2, EYE, -33.6), ASIDE = V(27.6, EYE, -33.4);
@@ -21,8 +21,8 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
   let phase = 'off', t = 0, beat = 0, leg = 0, dist = 0, stride = 0;
   friend.rotation.order = 'YXZ';   // miring dihitung relatif arah hadap
   // cahaya redup di luar pintu supaya siluet Raka terbaca di gelap
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(12, 18), new THREE.MeshBasicMaterial({ color: 0x35415e }));
-  glow.position.set(27, 8, -21);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x35415e }));
+  glow.position.set(27, 8, -14);
   glow.rotation.y = Math.PI;
   glow.visible = false;
   door.parent.add(glow);
@@ -63,9 +63,10 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     if (t > 1.2 && t < 4.4 && (beat -= dt) <= 0) { heartbeat(0.55); beat = 0.95 - (t - 1.2) * 0.16; }
     if (passed(4.4)) say();
     if (passed(PEEK_AT)) {
-      friend.stand();
+      friend.creep();   // pose janggal + mata menyala, biar dikira monster
       silhouette(true);   // masih di luar pintu: hitam penuh
-      friend.visible = pizza.visible = true;
+      friend.visible = true;
+      pizza.visible = false;   // pizza disembunyikan supaya tidak ketahuan itu Raka
       friend.position.copy(HIDDEN);
       friend.rotation.set(0, Math.PI, 0);
       swell(880, 1180, HOLD_AT - PEEK_AT, 0.05, 'triangle');   // gesekan biola tipis
@@ -73,6 +74,8 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     if (passed(HOLD_AT + 0.35)) heartbeat(0.4);
     if (passed(LUNGE_AT)) {
       silhouette(false);   // nongol: warna normal
+      friend.stand();
+      pizza.visible = true;
       playSound(audio(), 'jumpscare');   // hentakan kaget
       say('Raka|DOR!!', 'Raka|Hahaha! Mukamu pucat banget, Jason.', 'Jason|Raka?! Bikin jantungan aja…', 'Raka|Nih, kubawain pizza. Aku numpang nemenin, ya.');
     }
@@ -89,7 +92,6 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
         friend.position.lerpVectors(HIDDEN, PEEK, k);
         friend.rotation.z = -0.24 * k;
         watch(friend.position.x - 0.8, 7.6, friend.position.z, dt * 2 * k);
-        friend.carry();
       }
     } else {
       const k = 1 - (1 - clamp(hit / LUNGE)) ** 3, calm = smooth((hit - 0.5) / 1.5);
@@ -116,7 +118,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     dist += dt * WALK_SPEED;
     const k = clamp(dist / length), before = stride;
     stride += dt * WALK_SPEED * Math.PI * 2 / 8.4;
-    if (Math.floor(stride / Math.PI) !== Math.floor(before / Math.PI)) tone(85, 0.12, 0.3, 0, 'triangle');   // langkah
+    if (Math.floor(stride / Math.PI) !== Math.floor(before / Math.PI)) playSound(audio(), 'walk');   // langkah
     friend.walk(stride);
     friend.position.lerpVectors(from, to, k);
     friend.rotation.y = turnTo(friend.rotation.y, Math.atan2(to.x - from.x, to.z - from.z), dt * 7);
@@ -158,7 +160,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     // pintu terbuka pelan, ditutup lagi begitu Raka masuk
     const angle = door.rotation.y;
     door.rotation.y += ((phase === 'scare' ? -1.75 : 0) - door.rotation.y) * Math.min(1, dt * 1.6);
-    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'doorClose');
+    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'door');
     if (phase === 'scare') scare(dt, passed);
     else {
       pos.lerp(ASIDE, clamp(dt * 3));   // Jason minggir memberi jalan

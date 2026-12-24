@@ -97,6 +97,53 @@ function pose(base, sit, step, bite) {
   return out;
 }
 
+// pose janggal untuk adegan mengintip: kepala patah ke samping, badan bungkuk, lengan kepanjangan terjuntai
+const NECK = V(0, 1.5, -0.03), WAIST = V(0, 0.98, -0.03), HEAD_TILT = 0.7, HUNCH = 0.22, STRETCH = 1.35;
+const AZ = V(0, 0, 1);
+const bend = (v, pivot, axis, angle) => v.sub(pivot).applyAxisAngle(axis, angle).add(pivot);
+function creepPose(base) {
+  const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
+  const arms = [-1, 1].map(side => ({
+    S: V(side * 0.17, 1.44, -0.04),
+    q: aim(side, side < 0 ? V(-0.75, -0.7, 0.2) : V(0.2, -1, 0.1), V(-side, 0, 0))
+  }));
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const side = v.x < 0 ? -1 : 1, x = Math.abs(v.x), y = v.y;
+    if (x > 0.16 && y > 1.27) {
+      const { S, q } = arms[side > 0 ? 1 : 0];
+      const hang = v.clone().sub(S);
+      hang.x *= STRETCH;
+      v.lerp(hang.applyQuaternion(q).add(S), smooth((x - 0.16) / 0.1));
+    } else if (y > 1.48) bend(v, NECK, AZ, HEAD_TILT * smooth((y - 1.48) / 0.08));
+    if (y > 0.98) bend(v, WAIST, AX, HUNCH * smooth((y - 0.98) / 0.2));
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  out.computeVertexNormals();
+  return out;
+}
+
+// sepasang mata menyala, mengikuti posisi kepala pada pose janggal
+function glowingEyes() {
+  const core = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
+  const halo = new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.35,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+  const eyes = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const at = V(side * 0.035, 1.66, 0.12);
+    bend(at, NECK, AZ, HEAD_TILT);
+    bend(at, WAIST, AX, HUNCH);
+    for (const [radius, material] of [[0.014, core], [0.035, halo]]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 6), material);
+      eye.position.copy(at);
+      eye.userData.keepMaterial = true;   // tidak ikut dihitamkan oleh silhouette()
+      eyes.add(eye);
+    }
+  }
+  eyes.visible = false;
+  return eyes;
+}
+
 const box = (w, h, d, mat) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
 
 export async function createFriend() {
@@ -128,6 +175,9 @@ export async function createFriend() {
   phone.visible = false;
   friend.add(phone);
 
+  const eyes = glowingEyes();
+  friend.add(eyes);
+
   // frame jalan dipanggang sekali: ganti geometri saja, patah-patah ala PS1
   const stand = parts.map(([g]) => pose(g, false));
   meshes.forEach((m, i) => { m.geometry = stand[i]; });
@@ -138,9 +188,10 @@ export async function createFriend() {
     set.forEach(g => g.translate(0, -floor, 0));
     return { set, bob: -floor };
   });
-  let bob = 0, sitting, biting;
-  const use = (set, y = 0) => { bob = y; meshes.forEach((m, i) => { m.geometry = set[i]; }); };
+  let bob = 0, sitting, biting, creeping;
+  const use = (set, y = 0) => { bob = y; eyes.visible = false; meshes.forEach((m, i) => { m.geometry = set[i]; }); };
   friend.stand = () => { use(stand); phone.visible = false; };
+  friend.creep = () => { use(creeping ??= parts.map(([g]) => creepPose(g))); eyes.visible = true; phone.visible = false; };
   friend.walk = phase => {
     const f = frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES];
     use(f.set, f.bob);
@@ -156,7 +207,7 @@ export async function createFriend() {
   // siluet hitam penuh (badan + pizza); material asli dikembalikan saat dimatikan
   const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
   friend.silhouette = on => [friend, pizza].forEach(root => root.traverse(o => {
-    if (!o.isMesh) return;
+    if (!o.isMesh || o.userData.keepMaterial) return;
     o.userData.material ??= o.material;
     o.material = on ? black : o.userData.material;
   }));

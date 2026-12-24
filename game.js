@@ -11,7 +11,7 @@ import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
 import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
 import { createAftermath } from './aftermath.js';
-import { loadSounds } from './sounds.js';
+import { loadSounds, playSound } from './sounds.js';
 import { initDebug } from './debug.js';   // DEBUG
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
@@ -121,7 +121,10 @@ function sway(dt) {
   const free = !move && !pc && (!seated || state === 'visit' || state === 'dinner');
   const distance = free && dt > 0 ? Math.hypot(dx, dz) : 0;
   const speed = dt > 0 ? Math.min(1, distance / (SPEED * dt)) : 0;
+  const lastStep = Math.floor(bobPhase / Math.PI);
   bobPhase = (bobPhase + distance * Math.PI / STRIDE) % (Math.PI * 2);
+  // bunyi langkah Jason: sekali tiap setengah siklus bob
+  if (speed > 0.2 && Math.floor(bobPhase / Math.PI) !== lastStep) playSound(ac, 'walk');
   bobAmount += (speed - bobAmount) * Math.min(1, dt * 8);
   let target = 0;
   if (free && dt > 0) {
@@ -227,7 +230,7 @@ const visit = createVisit({
 });
 // Adegan makan pizza bareng (dinner.js)
 const dinner = createDinner({
-  friend, camera, pos, tone, knock: (n, vol) => knock(n, vol),
+  friend, camera, pos, audio: () => ac, knock: (n, vol) => knock(n, vol),
   say: (...text) => say(...text),
   talking: () => talking(),
   done() { startAftermath(); }

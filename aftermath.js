@@ -71,7 +71,7 @@ export function createAftermath({ scene, friend, door, pos, tone, audio, say, ta
     t += dt;
     const angle = door.rotation.y;
     door.rotation.y += (doorTarget - door.rotation.y) * Math.min(1, dt * (doorTarget ? 1.6 : 6));
-    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'doorClose');   // tepat saat daun pintu merapat
+    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'door');   // tepat saat daun pintu merapat
     if (phase === 'opening') {
       pos.lerp(AT_DOOR, Math.min(1, dt * 3));
       watchDoor(dt);
