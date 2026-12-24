@@ -23,7 +23,8 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;oversc
 #full{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:2;padding:8px 12px;font-size:20px;border:0}
 body.touch #sub{top:calc(52px + env(safe-area-inset-top));bottom:auto}
 body.touch.pc #sub{top:8px}
-body.touch #sub.done::after{content:"Ketuk ▼"}
+body.touch #sub.done::after{content:"Ketuk ▼";right:36px;bottom:13px;font-size:10px}
+body.touch #sub{width:min(480px,86%);height:auto;min-height:84px;padding:14px 30px 26px;font-size:clamp(12px,1.7vw,14px);line-height:1.35}
 body.touch #bar{left:auto;right:calc(16px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));transform:none;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 180px)}
 #bar button{white-space:nowrap}
 /* PC: hanya petunjuk tombol keyboard, tidak bisa diklik. Mode sentuh: tombol biasa */
