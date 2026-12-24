@@ -15,6 +15,7 @@ const UPPER = 0.28, FORE = 0.22;            // panjang lengan atas & bawah
 const HOLD = {
   pizza: { wrist: [0.2, 1.175, 0.25], fingers: [-0.15, 0, 1], palm: [0, 1, 0] },    // menopang dari bawah
   phone: { wrist: [0.1, 1.1, 0.2], fingers: [-0.3, 0.5, 1], palm: [-1, 0.5, 0] },   // memegang dari samping
+  rest: { wrist: [0.3, 0.98, -0.25], fingers: [0.3, -0.1, -1], palm: [0, -1, 0] },   // menopang badan di kasur
   bite: { wrist: [0.09, 1.45, 0.17], fingers: [-0.5, 0.6, 0.3], palm: [-0.5, 0, -1] },   // menyuap
 };
 
@@ -76,20 +77,35 @@ function gait(p) {
   return [hip, knee, roll - (hip + knee)];
 }
 
+// duduk santai: bersandar ke belakang, satu lutut ditekuk, kaki satunya selonjor agak terbuka
+const HIP_Y = 0.92, LEAN = -0.18;
+const leanBack = (v, weight = 1) => v.sub(V(0, HIP_Y, 0)).applyAxisAngle(AX, LEAN * weight).add(V(0, HIP_Y, 0));
+function relaxLeg(v, side) {
+  if (v.y >= HIP_Y) return;
+  const bent = side > 0, knee = V(v.x, 0.5, 0), hip = V(side * 0.08, HIP_Y, 0);
+  if (bent) {   // telapak diratakan dulu, baru lutut ditekuk
+    const ankle = V(v.x, 0.11, 0);
+    v.sub(ankle).applyAxisAngle(AX, 1 * smooth((0.15 - v.y) / 0.07)).add(ankle);
+    v.sub(knee).applyAxisAngle(AX, 1.15 * smooth((0.56 - v.y) / 0.12)).add(knee);
+  }
+  v.sub(hip).applyAxisAngle(AX, bent ? -2.1 : -Math.PI / 2).applyAxisAngle(V(0, 1, 0), side * 0.18).add(hip);
+}
+
 // hold: benda yang dipegang; step: fase langkah (radian), tanpa nilai = berdiri diam
 function pose(base, sit, step, bite) {
   const out = base.clone(), p = out.attributes.position, v = new THREE.Vector3();
-  const arms = [-1, 1].map(side => rig(side, bite && side < 0 ? HOLD.bite : sit ? HOLD.phone : HOLD.pizza));
+  const arms = [-1, 1].map(side => rig(side, bite && side < 0 ? HOLD.bite : !sit ? HOLD.pizza : side < 0 ? HOLD.phone : HOLD.rest));
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const side = v.x < 0 ? -1 : 1, x = Math.abs(v.x);
-    if (x > 0.16 && v.y > 1.27) poseArm(v, x, arms[side > 0 ? 1 : 0]);
-    else if (v.y < 0.98) {
-      if (sit) {   // kaki selonjor
-        const hip = V(v.x, 0.92, 0);
-        if (v.y < 0.92) v.sub(hip).applyAxisAngle(AX, -Math.PI / 2).add(hip);
-      }
-      else if (step !== undefined) poseLeg(v, ...gait(step + (side > 0 ? 0 : Math.PI)));
+    if (x > 0.16 && v.y > 1.27) {
+      poseArm(v, x, arms[side > 0 ? 1 : 0]);
+      if (sit) leanBack(v);
+    } else if (sit) {
+      if (v.y < HIP_Y) relaxLeg(v, side);
+      else leanBack(v, smooth((v.y - HIP_Y) / 0.12));
+    } else if (v.y < 0.98) {
+      if (step !== undefined) poseLeg(v, ...gait(step + (side > 0 ? 0 : Math.PI)));
     }
     p.setXYZ(i, v.x, v.y, v.z);
   }
@@ -196,8 +212,9 @@ export async function createFriend() {
     const f = frames[Math.floor(phase / (Math.PI * 2) * WALK_FRAMES) % WALK_FRAMES];
     use(f.set, f.bob);
   };
-  friend.sit = (holdPhone = true) => { use(sitting ??= parts.map(([g]) => pose(g, true))); phone.visible = holdPhone; };
+  friend.sit = (holdPhone = true) => { leanBack(phone.position.set(0, 1.15, 0.27)); use(sitting ??= parts.map(([g]) => pose(g, true))); phone.visible = holdPhone; };
   friend.bite = () => { use(biting ??= parts.map(([g]) => pose(g, true, undefined, true))); phone.visible = false; };
+  friend.lean = leanBack;   // untuk benda di tangan saat duduk
   // pizza ikut posisi, arah, kemiringan, dan ayunan badan Raka
   friend.carry = () => {
     friend.updateMatrixWorld();

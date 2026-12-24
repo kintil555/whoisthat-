@@ -84,7 +84,7 @@ export function createDinner({ friend, camera, pos, audio, knock, say, talking, 
         raised = lift > 0.5;
         if (raised) friend.bite(); else friend.sit(false);
       }
-      his.group.position.set(-0.07, raised ? 1.5 : 1.14, raised ? 0.17 : 0.26);
+      friend.lean(his.group.position.set(-0.07, raised ? 1.5 : 1.14, raised ? 0.17 : 0.26));
       // tiap puncak angkatan = satu gigitan
       if (bites < BITES && t >= (bites + 0.45) * BITE) {
         munch();
