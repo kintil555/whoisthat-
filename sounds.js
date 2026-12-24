@@ -2,6 +2,7 @@
 // from: detik awal pemutaran. peek.mp3 baru menghentak di detik 4,56, jadi bagian pelan di depannya dilewati.
 const CLIPS = {
   door: { file: 'door_open.mp3', from: 0 },
+  doorClose: { file: 'door_open.mp3', from: 0, dur: 0.58 },   // rekaman sama, ekor setelah bantingan dipotong
   jumpscare: { file: 'jumpscare.mp3', from: 0 },
   peek: { file: 'peek.mp3', from: 4.55 },
   eat: { file: 'eat_pizza.mp3', from: 0.4, gain: 6 },   // rekaman asli pelan, dikeraskan
@@ -30,5 +31,11 @@ export function playSound(ac, name) {
   const amp = ac.createGain();
   amp.gain.value = CLIPS[name].gain ?? 1;
   node.connect(amp).connect(ac.destination);
-  node.start(0, CLIPS[name].from);
+  const { from, dur } = CLIPS[name];
+  if (dur) {   // fade pendek supaya potongannya tidak berbunyi "klik"
+    const end = ac.currentTime + dur;
+    amp.gain.setValueAtTime(amp.gain.value, end - 0.05);
+    amp.gain.linearRampToValueAtTime(0, end);
+  }
+  node.start(0, from, dur);
 }

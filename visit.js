@@ -160,7 +160,7 @@ export function createVisit({ friend, pizza, door, pos, tone, audio, say, talkin
     // pintu terbuka pelan, ditutup lagi begitu Raka masuk
     const angle = door.rotation.y;
     door.rotation.y += ((phase === 'scare' ? -1.75 : 0) - door.rotation.y) * Math.min(1, dt * 1.6);
-    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'door');
+    if (angle < SHUT_ANGLE && door.rotation.y >= SHUT_ANGLE) playSound(audio(), 'doorClose');
     if (phase === 'scare') scare(dt, passed);
     else {
       pos.lerp(ASIDE, clamp(dt * 3));   // Jason minggir memberi jalan
