@@ -11,6 +11,7 @@ import { createVisit } from './visit.js';
 import { createDinner } from './dinner.js';
 import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
 import { createAftermath } from './aftermath.js';
+import { initDebug } from './debug.js';   // DEBUG
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
 
 const $ = id => document.getElementById(id);
@@ -753,11 +754,44 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
 }, e => { if (e.total) $('start').textContent = `Memuat ${Math.round(e.loaded / e.total * 100)}%`; },
 () => { $('start').textContent = 'Gagal memuat model. Jalankan lewat web server.'; });
 
+// DEBUG: susun dunia seperti saat adegan tersebut dicapai secara normal
+const debug = initDebug();
+function jumpTo(target) {
+  const stand = (x, z) => { seated = false; pos.set(x, STAND_Y, z); eye.copy(pos); };
+  progress = { work1: 0, knock1: 40, work2: 40, knock2: 75, door: 75, visit: 75 }[target] ?? 100;
+  if (target === 'door' || target === 'visit') {
+    stand(24.2, -32);
+    yaw = Math.PI; pitch = 0;
+    setState('door');
+    if (target === 'visit') openDoor();
+  } else if (['eat', 'dinner', 'check'].includes(target)) {
+    friend.visible = pizza.visible = true;
+    friend.sit();
+    friend.position.set(10, -0.4, -48);   // sama dengan akhir adegan visit.js
+    friend.rotation.set(0, Math.PI / 2, 0);
+    pizza.position.set(17, 4.5, -45.5);
+    pizza.quaternion.identity();
+    stand(17, -40);
+    yaw = 0.8; pitch = -0.3;
+    setState('eat');
+    if (target === 'dinner') startDinner();
+    if (target === 'check') { eye.set(20.5, STAND_Y, -41.5); startAftermath(); }
+  } else setState(target);
+  buttons();
+}
+
 $('start').addEventListener('click', e => {
   e.currentTarget.blur();
   ac = new AudioContext();
   if (touch) goFullscreen();
   $('ov').hidden = true;
+  if (debug?.skip) {   // DEBUG: lewati prolog
+    $('pause').hidden = false;
+    jumpTo(debug.skip);
+    lockCursor();
+    lockHint();
+    return;
+  }
   nextProlog();
   $('prolog').hidden = false;
 });
