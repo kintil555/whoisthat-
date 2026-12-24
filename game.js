@@ -12,6 +12,7 @@ import { createDinner } from './dinner.js';
 import { touch, stick, showStick, goFullscreen, onModeChange } from './mobile.js';
 import { createAftermath } from './aftermath.js';
 import { createLeave } from './leave.js';
+import { createBackroom } from './backroom.js';
 import { loadSounds, playSound } from './sounds.js';
 import { initDebug } from './debug.js';   // DEBUG
 import { retroTextures, jitter, snap, SNAP_GLSL } from './retro.js';
@@ -73,13 +74,14 @@ function stepMove(dt) {
   if (k === 1) move = null;
 }
 const nearChair = () => Math.hypot(pos.x - 13, pos.z + 35) < 5;
-const free = (x, z) => state === 'leave' ? leave.free(x, z) : inRoom(x, z);
+const free = (x, z) => state === 'backroom' ? backroom.free(x, z) : state === 'leave' ? leave.free(x, z) : inRoom(x, z);
 const inRoom = (x, z) => x >= ROOM[0] && x <= ROOM[1] && z >= ROOM[2] && z <= ROOM[3] &&
   !BLOCKS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
 
 function toggleSit() {
   if (move || state === 'visit' || state === 'dinner') return;
   if (state === 'leave') { leave.interact(); buttons(); return; }
+  if (state === 'backroom') { backroom.interact(); buttons(); return; }
   if (state === 'check') { if (!pc) aftermath.interact(yaw, pitch); buttons(); return; }
   if (state === 'eat' && !pc && nearPizza()) return startDinner();
   if (state === 'door' && !pc && nearDoor()) return openDoor();
@@ -121,7 +123,7 @@ function sway(dt) {
   lastEye.copy(eye);
   lastYaw = yaw;
   // Hanya saat berjalan sendiri atau digerakkan cutscene; tidak saat duduk / transisi / di komputer
-  const free = !move && !pc && (!seated || state === 'visit' || state === 'dinner' || state === 'leave');
+  const free = !move && !pc && (!seated || state === 'visit' || state === 'dinner' || state === 'leave' || state === 'backroom');
   const distance = free && dt > 0 ? Math.hypot(dx, dz) : 0;
   const speed = dt > 0 ? Math.min(1, distance / (SPEED * dt)) : 0;
   const lastStep = Math.floor(bobPhase / Math.PI);
@@ -245,7 +247,7 @@ const aftermath = createAftermath({
   audio: () => ac,
   say: (...text) => say(...text),
   talking: () => talking(),
-  done() { setState('leave'); leave.start(); }
+  done() { startLeave(); }
 });
 
 // Keluar kamar ke apartemen (leave.js)
@@ -261,8 +263,33 @@ const leave = await createLeave({
     outside.add(friend, camera);   // kamera harus anak scene yang dirender, kalau tidak matrixWorld-nya beku
     fx.setScene(outside);
   },
+  ready: () => backroomReady,
+  done() {
+    setState('backroom');
+    backroom.start();
+  }
+});
+
+// Dimensi backroom (backroom.js): dimuat di latar belakang saat keluar kamar
+const backroom = createBackroom({
+  renderer, camera, friend, pos, tone,
+  audio: () => ac,
+  say: (...text) => say(...text),
+  talking: () => talking(),
+  fadeEl: $('fade'),
+  noteEl: $('note'),
+  onScene: next => fx.setScene(next),
   done() { setState('end'); }
 });
+let backroomReady = false;
+function startLeave(skipToNeighbor) {
+  setState('leave');
+  backroom.load().then(() => { backroomReady = true; }).catch(error => {
+    console.error('Backroom gagal dimuat:', error);
+    say('Gagal memuat area berikutnya. Muat ulang halaman.');
+  });
+  leave.start(skipToNeighbor);
+}
 function startAftermath() {
   keys.clear();
   setState('check');
@@ -345,12 +372,13 @@ function buttons() {
   $('walk').hidden = touch || !walking;
   showStick(walking);
   $('sit').hidden = over || state === 'visit' || state === 'dinner' || pc ||
-    !(seated || (state === 'check' ? aftermath.prompt() : state === 'leave' ? leave.prompt() : nearChair()) || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
-  $('sit').textContent = state === 'check' ? aftermath.prompt() : state === 'leave' ? leave.prompt() : state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
+    !(seated || (state === 'check' ? aftermath.prompt() : state === 'leave' ? leave.prompt() : state === 'backroom' ? backroom.prompt() : nearChair()) || (state === 'door' && nearDoor()) || (state === 'eat' && nearPizza()));
+  $('sit').textContent = state === 'check' ? aftermath.prompt() : state === 'leave' ? leave.prompt() : state === 'backroom' ? backroom.prompt() : state === 'eat' && nearPizza() ? 'Makan pizza (E)' : seated ? 'Berdiri (E)' : state === 'door' && nearDoor() ? 'Buka pintu (E)' : 'Duduk (E)';
   $('work').hidden = !canWork();
   $('cam').hidden = !pc || watching || over;
   $('leave').hidden = !pc || over;
   $('cross').hidden = pc || over;
+  $('torch').hidden = state !== 'backroom' || !backroom.hasTorch;
   if (state === 'end') $('pause').hidden = true;
   document.body.classList.toggle('pc', pc);
 }
@@ -445,6 +473,12 @@ function update(dt, t) {
   zoom += ((pc ? 1 : 0) - zoom) * Math.min(1, dt * 4);
   if (state === 'visit') ({ yaw, pitch } = visit.update(dt));
   else if (state === 'dinner') ({ yaw, pitch } = dinner.update(dt));
+  else if (state === 'backroom') {
+    const view = backroom.update(dt, yaw, pitch);
+    if (view) ({ yaw, pitch } = view);
+    else if (!backroom.reading) walk(dt);
+    buttons();
+  }
   else if (state === 'leave') {
     const view = leave.update(dt);
     if (view) {   // pindah lokasi: kamera langsung menghadap arah baru, sesudahnya bebas
@@ -469,7 +503,7 @@ function update(dt, t) {
   camera.position.y += (Math.abs(Math.sin(bobPhase)) - 0.5) * BOB_Y * bobAmount * calm;
   const y = yaw + Math.atan2(Math.sin(Math.PI - yaw), Math.cos(Math.PI - yaw)) * zoom;
   const p = THREE.MathUtils.lerp(pitch, 0, zoom);
-  const { shake, lens } = visit.fx;
+  const { shake, lens } = state === 'backroom' ? backroom.fx : state === 'leave' ? leave.fx : visit.fx;
   camera.rotation.set(p + (Math.random() - 0.5) * shake, y + (Math.random() - 0.5) * shake, roll * calm + (Math.random() - 0.5) * shake, 'YXZ');
   if (camera.zoom !== lens) { camera.zoom = lens; camera.updateProjectionMatrix(); }
   hover = !pc && !move && seated && state !== 'intro' && state !== 'end' && !!aim();
@@ -489,7 +523,7 @@ function lockHint() {
 // ganti mouse <-> sentuh: tombol, joystick, dan petunjuk kursor ikut menyesuaikan
 onModeChange(() => { buttons(); lockHint(); });
 function look(dx, dy) {
-  if (pc || move || (state === 'check' && aftermath.locked())) return;
+  if (pc || move || (state === 'check' && aftermath.locked()) || (state === 'backroom' && backroom.locked())) return;
   const speed = 0.0025 * settings.sens;
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -0.8, 0.8);
@@ -571,6 +605,8 @@ addEventListener('pointermove', e => {
   drag = [e.clientX, e.clientY];
 });
 $('sub').addEventListener('pointerdown', advance);
+$('torch').addEventListener('click', e => { e.currentTarget.blur(); backroom.toggleTorch(); });
+$('note').addEventListener('click', () => { backroom.closeNote(); buttons(); });
 $('work').addEventListener('pointerdown', () => { working = true; });
 $('walk').addEventListener('pointerdown', () => { keys.add('KeyW'); });
 $('sit').addEventListener('click', e => { e.currentTarget.blur(); toggleSit(); });
@@ -587,6 +623,10 @@ addEventListener('keydown', e => {
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (e.code === 'KeyE' && !e.repeat) pc ? leavePC() : toggleSit();
   if (e.code === 'Escape') leavePC();
+  if (state === 'backroom') {
+    if (e.code === 'KeyF' && !e.repeat) backroom.toggleTorch();
+    if (e.code === 'Space' && !e.repeat && backroom.reading) { e.preventDefault(); backroom.closeNote(); buttons(); return; }
+  }
   if (e.code === 'Space' && state !== 'intro') {
     e.preventDefault();
     if (!e.repeat) { spaceUsed = talking(); if (spaceUsed) advance(); }
@@ -736,7 +776,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
   air.group.visible = PRESETS[quality].dust;
   jitter(scene);   // setelah bake: material hasil clone ikut dipasang
   renderFeed();    // pemanasan: tekstur & shader CCTV diunggah sekarang, bukan saat pertama dibuka
-  window.game = { baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
+  window.game = { backroom, baked: !note, pos, camera, screen, scene, get state() { return state; }, size, center };
   $('start').textContent = 'Memuat suara…';
   await soundsReady;
   $('start').textContent = 'Mulai' + note;
@@ -760,12 +800,12 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
     // Lampu berkedip saat ada ketukan; di menu kamera bergoyang pelan
     const tense = state === 'knock2';
     const flicker = (tense || state === 'knock1') && Math.sin(t * 31) * Math.sin(t * 7.3) > (tense ? 0.45 : 0.75);
-    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1) * visit.fx.dim * dinner.fx.dim;
+    renderer.toneMappingExposure = exposure * (flicker ? 0.45 : 1) * visit.fx.dim * dinner.fx.dim * (camera.parent !== scene && state !== 'leave' ? backroom.fx.dim : 1);
     if (state === 'intro') camera.rotation.set(-0.12 + Math.sin(t * 0.23) * 0.04, Math.PI - 0.35 + Math.sin(t * 0.11) * 0.25, 0, 'YXZ');
     const preset = PRESETS[quality];
     uiTimer -= dt;
     feedTimer -= dt;
-    if (state !== 'leave' && state !== 'end' && (uiTimer <= 0 || (watching && feedTimer <= 0)) && screenInView()) {
+    if (state !== 'leave' && state !== 'backroom' && state !== 'end' && (uiTimer <= 0 || (watching && feedTimer <= 0)) && screenInView()) {
       if (uiTimer <= 0) {   // unggah canvas ke GPU mahal: batasi, lebih jarang bila tidak dipakai
         uiTimer = pc ? 1 / preset.uiFps : 0.2;
         desktop.draw();
@@ -776,7 +816,7 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('house.glb', async gltf 
         renderFeed();
       }
     }
-    fear = tense && state !== 'door' ? 0.4 : visit.fx.fear;
+    fear = tense && state !== 'door' ? 0.4 : state === 'backroom' ? backroom.fx.fear : state === 'leave' ? leave.fx.fear : visit.fx.fear;
     // Di depan komputer gambar hampir diam: batasi frame agar HP tidak panas
     frameTimer -= dt;
     if (pc && zoom > 0.98 && preset.pcFps && !redraw) {
@@ -794,6 +834,14 @@ const debug = initDebug();
 function jumpTo(target) {
   const stand = (x, z) => { seated = false; pos.set(x, STAND_Y, z); eye.copy(pos); };
   progress = { work1: 0, knock1: 40, work2: 40, knock2: 75, door: 75, visit: 75 }[target] ?? 100;
+  if (target === 'neighbor' || target === 'backroom') {
+    stand(17, -40);
+    friend.visible = true;
+    if (target === 'neighbor') startLeave(true);
+    else backroom.load().then(() => { backroomReady = true; setState('backroom'); backroom.start(); });
+    buttons();
+    return;
+  }
   if (target === 'door' || target === 'visit') {
     stand(24.2, -32);
     yaw = Math.PI; pitch = 0;
@@ -811,7 +859,7 @@ function jumpTo(target) {
     setState('eat');
     if (target === 'dinner') startDinner();
     if (target === 'check') { eye.set(20.5, STAND_Y, -41.5); startAftermath(); }
-    if (target === 'leave') { setState('leave'); leave.start(); }
+    if (target === 'leave') startLeave();
   } else setState(target);
   buttons();
 }

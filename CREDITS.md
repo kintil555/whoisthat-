@@ -1,2 +1,3 @@
 - "20 NPC Characters Pack - Lowpoly" oleh ANTISEMITIC (https://sketchfab.com/antisemitic), CC-BY-4.0 — dipakai satu karakter, pose diubah.
 - "PSX Low-Poly Pizza" oleh PSX Game Assets (https://sketchfab.com/PSXGameAssets), CC-BY-4.0.
+- "[Horror game] Flashlight [Download Game-ready]" oleh Oskar "K1TT3N" Adamczyk (https://sketchfab.com/K1TT3N), CC-BY-4.0 — tekstur diperkecil.

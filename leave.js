@@ -9,6 +9,7 @@ import { retroTextures, jitter } from './retro.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const OPEN_ANGLE = -1.75, FADE = 1.2, FLOOR = 1, EYE = 9;
 const NEIGHBOR_DOOR = V(-49, 8, 72.6);
+const FALL = 1.9;   // lama jatuh saat no clip
 const RADIUS = 0.8, REACH = 11;
 // tembok koridor apart.glb: [minX, maxX, minZ, maxZ]
 const BOUNDS = [-106, 94, -25, 72];
@@ -81,9 +82,18 @@ async function loadOutside() {
   return scene;
 }
 
-export async function createLeave({ friend, door, pos, roomFree, audio, say, talking, knock, fadeEl, enterOutside, done }) {
+export async function createLeave({ friend, door, pos, roomFree, audio, say, talking, knock, fadeEl, enterOutside, ready, done }) {
   const outside = await loadOutside();
   let script = null, swing = 0, dt = 0, snap = null;
+  const fx = { lens: 1, shake: 0, fear: 0 };
+  // pintu tetangga: daun pintunya punya engsel sendiri, di baliknya gelap total
+  const neighborLeaf = outside.getObjectByName('Animated_Interior_Door001')?.children.find(o => /^Door\d*$/.test(o.name));
+  const voidPlane = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 11.4), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
+  voidPlane.position.set(NEIGHBOR_DOOR.x, FLOOR + 5.7, 71.9);
+  voidPlane.rotation.y = Math.PI;
+  voidPlane.visible = false;
+  outside.add(voidPlane);
+  let neighborSwing = 0;
   let inCorridor = false, frozen = false, action = null, pressed = false;
   const walkers = [];
 
@@ -144,7 +154,63 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
       !WALLS.some(([a, b, c, d]) => x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS);
   }
 
-  function* story() {
+  // no clip: menembus lantai bersama-sama
+  function* fall() {
+    const from = pos.y, friendFrom = friend.position.y;
+    knock(1, 1);
+    playSound(audio(), 'jumpscare');
+    for (let t = 0; t < FALL; t += dt) {
+      const k = t / FALL;
+      pos.y = from - 30 * k * k;
+      friend.position.y = friendFrom - 30 * k * k;
+      fx.shake = 0.14 * (1 - k * 0.5);
+      fx.lens = 1 - 0.3 * k;
+      fx.fear = 1;
+      fade(Math.max((k - 0.55) / 0.45, Math.sin(t * 41) > 0.75 && k < 0.3 ? 0.8 : 0));   // gambar "glitch"
+      snap = { yaw: Math.PI, pitch: -0.5 + 1.1 * k };
+      yield;
+    }
+    fade(1);
+    fx.shake = fx.fear = 0;
+    fx.lens = 1;
+  }
+
+  function* enterNeighbor() {
+    yield* speak('Raka|Jas… pintunya nggak dikunci.', 'Jason|Jangan asal masuk.', 'Raka|Kalau ada yang butuh tolong gimana? Kita cek sebentar aja.');
+    yield* press('Masuk (E)', () => distance(NEIGHBOR_DOOR.x, NEIGHBOR_DOOR.z) < REACH);
+    frozen = true;
+    walkers.length = 0;
+    voidPlane.visible = true;
+    neighborSwing = 1.6;
+    playSound(audio(), 'door');
+    friend.position.set(NEIGHBOR_DOOR.x + 1.6, FLOOR, 66);
+    face(NEIGHBOR_DOOR);
+    const from = pos.clone();
+    for (let t = 0; t < 1.6; t += dt) {
+      const k = t / 1.6;
+      pos.set(from.x + (NEIGHBOR_DOOR.x - 0.8 - from.x) * k, from.y, from.z + (68 - from.z) * k);
+      snap = { yaw: Math.PI, pitch: 0 };
+      yield;
+    }
+    while (!ready()) yield;
+    yield* fall();
+    done();
+  }
+
+  function* story(skipToNeighbor) {
+    if (skipToNeighbor) {
+      enterOutside(outside);
+      inCorridor = true;
+      pos.set(NEIGHBOR_DOOR.x, FLOOR + EYE, 64);
+      snap = { yaw: Math.PI, pitch: 0 };
+      friend.visible = true;
+      friend.stand(true);
+      friend.position.set(NEIGHBOR_DOOR.x + 4, FLOOR, 66);
+      face(NEIGHBOR_DOOR);
+      fade(0);
+      yield* enterNeighbor();
+      return;
+    }
     say('Raka|Ya udah, ayo kita cek bareng.', 'Jason|…Oke.');
     friend.stand(true);
     friend.position.set(16, FLOOR, -40.8);
@@ -182,25 +248,24 @@ export async function createLeave({ friend, door, pos, roomFree, audio, say, tal
     playSound(audio(), 'ritual');
     yield* wait(2.6);
     yield* speak('Jason|…Rak. Kamu dengar itu?');
-    frozen = true;
-    yield* fadeTo(1);
-    done();
+    yield* enterNeighbor();
   }
 
-  function start() {
+  function start(skipToNeighbor = false) {
     swing = door.rotation.y;
-    script = story();
+    script = story(skipToNeighbor);
   }
   // Mengembalikan arah pandang baru hanya saat pindah lokasi, selain itu null
   function update(delta) {
     dt = delta;
     moveWalkers();
     door.rotation.y += (swing - door.rotation.y) * Math.min(1, dt * 2);
+    if (neighborLeaf) neighborLeaf.rotation.y += (neighborSwing - neighborLeaf.rotation.y) * Math.min(1, dt * 2);
     if (script?.next().done) script = null;
     const view = snap;
     snap = null;
     return view;
   }
 
-  return { start, update, free, prompt: () => action, interact: () => { pressed = true; } };
+  return { start, update, free, fx, prompt: () => action, interact: () => { pressed = true; } };
 }

@@ -12,6 +12,7 @@ canvas{display:block;image-rendering:pixelated}
 #prolog.out{opacity:0;pointer-events:none}
 #prolog::after{content:"Klik untuk lanjut ▼";position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;font-size:12px;opacity:.6}
 body.touch #prolog::after{content:"Ketuk untuk lanjut ▼"}
+#note{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;box-sizing:border-box;width:min(440px,90vw);max-height:92vh;overflow:auto;padding:clamp(40px,9vh,76px) 46px;background:url(paper.png) center/100% 100% no-repeat;color:#2a2118;font:clamp(14px,2.4vw,19px)/1.7 VCR,monospace;text-align:center;cursor:pointer}
 #outline{position:fixed;inset:0;width:100%;height:100%;display:none;fill:none;stroke:#fff;stroke-width:2;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
 body.pc #sub{top:8px;bottom:auto}
@@ -69,10 +70,11 @@ nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border
 <div id="prolog" role="log" hidden></div>
 <div id="fade" style="position:fixed;inset:0;background:#000;opacity:0;pointer-events:none"></div>
 <div id="sub" role="log" hidden></div>
+<div id="note" role="dialog" aria-label="Secarik kertas" hidden></div>
 <div id="cross" hidden></div>
 <svg id="outline"><polygon/></svg>
 <div id="lockhint" hidden>Klik untuk mengunci kursor (Esc untuk lepas)</div>
-<div id="bar"><button id="walk" tabindex="-1" hidden>Maju (WASD)</button><button id="sit" tabindex="-1" hidden>Berdiri (E)</button><button id="work" tabindex="-1" hidden>Kerja (tahan Spasi)</button><button id="cam" tabindex="-1" hidden>Lihat CCTV (C)</button><button id="leave" tabindex="-1" hidden>Keluar komputer (E)</button></div>
+<div id="bar"><button id="walk" tabindex="-1" hidden>Maju (WASD)</button><button id="sit" tabindex="-1" hidden>Berdiri (E)</button><button id="torch" tabindex="-1" hidden>Senter (F)</button><button id="work" tabindex="-1" hidden>Kerja (tahan Spasi)</button><button id="cam" tabindex="-1" hidden>Lihat CCTV (C)</button><button id="leave" tabindex="-1" hidden>Keluar komputer (E)</button></div>
 <div id="joystick" hidden></div>
 <button id="full" aria-label="Layar penuh">⛶</button>
 <button id="pause" aria-label="Jeda" hidden>❚❚</button>
@@ -93,7 +95,7 @@ nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border
 <canvas id="title" role="img" aria-label="LEMBUR"></canvas>
 <p class="tag">Malam Pertama</p>
 <nav><button id="start" disabled>Memuat…</button><button id="help" aria-expanded="false">Cara Main</button><button id="options">Pengaturan</button></nav>
-<p id="how" hidden>Pandemi. Jason bekerja dari apartemennya, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan (HP: joystick), E untuk duduk/berdiri, Esc atau P untuk jeda (HP: tombol ❚❚), klik komputer untuk memakainya (E untuk keluar), Spasi untuk lanjut dialog dan kerja, C untuk CCTV. Pakai headphone.</p>
+<p id="how" hidden>Pandemi. Jason bekerja dari apartemennya, sendirian.<br>Mouse untuk melihat (HP: geser), WASD untuk jalan (HP: joystick), E untuk duduk/berdiri, Esc atau P untuk jeda (HP: tombol ❚❚), klik komputer untuk memakainya (E untuk keluar), Spasi untuk lanjut dialog dan kerja, C untuk CCTV, F untuk senter. Pakai headphone.</p>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js","three/src/":"https://cdn.jsdelivr.net/npm/three@0.186.0/src/","three-gpu-baker":"https://cdn.jsdelivr.net/npm/three-gpu-baker@1.0.1/dist/index.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.2/dist/nipplejs.js"></script>
