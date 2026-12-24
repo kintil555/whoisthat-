@@ -51,6 +51,19 @@ function load(touch) {
 }
 
 export function initMenu({ touch, onChange, onResume }) {
+  // Sentuh tidak punya hover: tandai tombol yang ada di bawah jari (:active tidak andal di HP)
+  let held = null;
+  const hold = e => {
+    if (e.pointerType !== 'touch') return;
+    const next = e.type === 'pointerup' || e.type === 'pointercancel' ? null
+      : document.elementFromPoint(e.clientX, e.clientY)?.closest('button') ?? null;
+    if (next === held) return;
+    held?.classList.remove('tekan');
+    next?.classList.add('tekan');
+    held = next;
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, hold, true);
+
   const title = $('title');
   crackedTitle(title, 'LEMBUR');
   document.fonts.load('900 150px Cinzel').then(() => crackedTitle(title, 'LEMBUR')).catch(() => {});

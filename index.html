@@ -12,8 +12,10 @@ canvas{display:block;image-rendering:pixelated}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
 body.pc #sub{top:8px;bottom:auto}
 #bar{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
-button{background:none;color:#eee;border:0;border-bottom:1px solid #fff5;padding:12px 18px;font:inherit;letter-spacing:.08em;text-shadow:0 1px 4px #000;cursor:pointer}
-button:hover,button:focus-visible,button:active{background:#eee;color:#000;text-shadow:none;outline:0}
+button{background:linear-gradient(#fff,#fff) 50% 100%/0% 2px no-repeat,linear-gradient(0deg,#ffffff73,#fff0) 50% 100%/100% 0% no-repeat,var(--base,none);transition:background-size .35s ease-in-out;-webkit-tap-highlight-color:transparent;color:#eee;border:0;border-bottom:1px solid #fff5;padding:12px 18px;font:inherit;letter-spacing:.08em;text-shadow:0 1px 4px #000;cursor:pointer}
+/* Animasi tombol sengaja tetap aktif walau prefers-reduced-motion: jangan dimatikan di media query. */
+button:enabled:active,button:enabled.tekan,button:enabled:focus-visible{background-size:100% 2px,100% 100%,auto;outline:0}
+@media (hover:hover){button:enabled:hover{background-size:100% 2px,100% 100%,auto}}
 button:disabled{opacity:.45;cursor:default;background:none;color:#eee}
 [hidden]{display:none!important}
 body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
@@ -31,8 +33,7 @@ body.touch #bar{left:auto;right:calc(16px + env(safe-area-inset-right));bottom:c
 h1{margin:0;letter-spacing:.3em;font-weight:300}
 .tag{margin:0 0 22px;color:#999;letter-spacing:.35em;text-transform:uppercase;font-size:12px}
 nav{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
-nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border:0;background:linear-gradient(90deg,#ffffff1f,#fff0)}
-nav button:hover:enabled,nav button:focus-visible{background:linear-gradient(90deg,#fff 55%,#fff0);color:#000}
+nav button{width:min(300px,100%);text-align:left;text-transform:uppercase;border:0;--base:linear-gradient(90deg,#ffffff1f,#fff0)}
 #how{max-width:380px;color:#aaa;line-height:1.6}
 #pause{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(64px + env(safe-area-inset-right));z-index:2;padding:8px 12px;font-size:20px;border:0}
 #menu{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;gap:14px;box-sizing:border-box;padding:20px 7vw;overflow:auto;touch-action:pan-y;background:#000f}
